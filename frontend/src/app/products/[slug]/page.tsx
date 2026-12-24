@@ -1,0 +1,214 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { Metadata } from "next";
+import ProductCard from "@/components/ProductCard";
+import ProductGallery from "@/components/ProductGallery";
+import ProductPurchase from "@/components/ProductPurchase";
+import { formatMoney, availabilityText, formatDay } from "@/lib/format";
+import { ServerApiError, serverApi } from "@/lib/server-api";
+import type { ProductDetail } from "@/lib/types";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  try {
+    const { slug } = await params;
+    const product = await serverApi<ProductDetail>(
+      `/api/products/${encodeURIComponent(slug)}`,
+    );
+    return {
+      title: product.name,
+      description: product.description.slice(0, 160),
+    };
+  } catch {
+    return { title: "Product not found" };
+  }
+}
+
+function specEntries(specs: unknown): Array<[string, string]> {
+  if (!specs || typeof specs !== "object" || Array.isArray(specs)) return [];
+  return Object.entries(specs as Record<string, unknown>).map(([key, value]) => [
+    key,
+    typeof value === "string" ? value : String(value),
+  ]);
+}
+
+function dimensionText(dimensions: unknown): string | null {
+  if (!dimensions || typeof dimensions !== "object" || Array.isArray(dimensions)) return null;
+  const d = dimensions as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof d.lengthCm === "number") parts.push(`L ${d.lengthCm} cm`);
+  if (typeof d.widthCm === "number") parts.push(`W ${d.widthCm} cm`);
+  if (typeof d.heightCm === "number") parts.push(`H ${d.heightCm} cm`);
+  return parts.length > 0 ? parts.join(" × ") : null;
+}
+
+export default async function ProductPage({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
+  let product: ProductDetail;
+  try {
+    product = await serverApi<ProductDetail>(
+      `/api/products/${encodeURIComponent(slug)}`,
+    );
+  } catch (error) {
+    if (error instanceof ServerApiError && error.status === 404) notFound();
+    throw error;
+  }
+
+  const wishlisted = product.wishlisted;
+
+  const specs = specEntries(product.specifications);
+  const dims = dimensionText(product.dimensions);
+
+  return (
+    <div>
+      <nav className="mb-4 text-xs text-slate-500">
+        <Link href="/" className="hover:text-orange-600">Home</Link>
+        <span className="mx-1">/</span>
+        <Link href={`/category/${product.category.slug}`} className="hover:text-orange-600">
+          {product.category.name}
+        </Link>
+        <span className="mx-1">/</span>
+        <span className="text-slate-700">{product.name}</span>
+      </nav>
+
+      <div className="grid gap-8 lg:grid-cols-2">
+        <ProductGallery images={product.images} name={product.name} />
+
+        <div>
+          {product.brand && (
+            <Link
+              href={`/brand/${product.brand.slug}`}
+              className="text-xs font-semibold uppercase tracking-wide text-orange-600 hover:text-orange-700"
+            >
+              {product.brand.name}
+            </Link>
+          )}
+          <h1 className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{product.name}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm text-slate-500">
+            {product.ratingCount > 0 ? (
+              <span className="flex items-center gap-1">
+                <span className="text-amber-500">
+                  {"★".repeat(Math.round(product.ratingAvg))}
+                  {"☆".repeat(5 - Math.round(product.ratingAvg))}
+                </span>
+                <span>
+                  {product.ratingAvg.toFixed(1)} ({product.ratingCount} review
+                  {product.ratingCount === 1 ? "" : "s"})
+                </span>
+              </span>
+            ) : (
+              <span>No reviews yet</span>
+            )}
+            <span>SKU: {product.sku}</span>
+            <span>{availabilityText(product.availability)}</span>
+          </div>
+
+          <div className="mt-4 flex items-baseline gap-3">
+            <span className="text-3xl font-black text-slate-900">
+              {formatMoney(product.currentPrice, product.currency)}
+            </span>
+            {product.discountPrice && product.discountPrice < product.price && (
+              <>
+                <span className="text-base text-slate-400 line-through">
+                  {formatMoney(product.price, product.currency)}
+                </span>
+                <span className="badge bg-red-100 text-red-700">
+                  Save {product.discountPercent}%
+                </span>
+              </>
+            )}
+          </div>
+
+          <p className="mt-4 text-sm leading-relaxed text-slate-600">{product.description}</p>
+
+          <div className="mt-6">
+            <ProductPurchase
+              productId={product.id}
+              productSlug={product.slug}
+              name={product.name}
+              currency={product.currency}
+              variants={product.variants}
+              initialWishlisted={wishlisted}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-10 grid gap-6 lg:grid-cols-2">
+        <section className="card p-5">
+          <h2 className="text-lg font-bold text-slate-900">Product details</h2>
+          <h3 className="mt-4 text-sm font-semibold text-slate-800">Description</h3>
+          <p className="mt-1 text-sm leading-relaxed text-slate-600">{product.description}</p>
+          {(dims || product.weightGrams) && (
+            <div className="mt-4 text-sm text-slate-600">
+              {product.weightGrams != null && <p>Weight: {product.weightGrams} g</p>}
+              {dims && <p>Dimensions: {dims}</p>}
+            </div>
+          )}
+        </section>
+
+        <section className="card p-5">
+          <h2 className="text-lg font-bold text-slate-900">Specifications</h2>
+          {specs.length > 0 ? (
+            <dl className="mt-3 divide-y divide-slate-100 text-sm">
+              {specs.map(([key, value]) => (
+                <div key={key} className="grid grid-cols-2 gap-3 py-2">
+                  <dt className="font-medium text-slate-500">{key}</dt>
+                  <dd className="text-slate-800">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-3 text-sm text-slate-500">No specifications recorded for this product.</p>
+          )}
+        </section>
+      </div>
+
+      <section className="mt-8">
+        <h2 className="text-lg font-bold text-slate-900">
+          Customer reviews {product.ratingCount > 0 && `(${product.ratingCount})`}
+        </h2>
+        {product.reviews.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-500">There are no approved reviews for this product yet.</p>
+        ) : (
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {product.reviews.map((review) => (
+              <article key={review.id} className="card p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-slate-900">{review.author}</span>
+                  <span className="text-xs text-slate-400">{formatDay(review.createdAt)}</span>
+                </div>
+                <p className="mt-1 text-amber-500" aria-label={`${review.rating} out of 5 stars`}>
+                  {"★".repeat(review.rating)}
+                  {"☆".repeat(5 - review.rating)}
+                </p>
+                {review.title && (
+                  <p className="mt-1 text-sm font-semibold text-slate-800">{review.title}</p>
+                )}
+                <p className="mt-1 text-sm text-slate-600">{review.body}</p>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {product.related.length > 0 && (
+        <section className="mt-12">
+          <h2 className="mb-4 text-xl font-bold text-slate-900">You may also like</h2>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {product.related.map((related) => (
+              <ProductCard key={related.id} product={related} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
