@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import AdminHeader from "@/components/admin/AdminHeader";
 import AdminSidebar, { type AdminNavItem } from "@/components/admin/AdminSidebar";
 import { serverApiSafe } from "@/lib/server-api";
 
@@ -101,13 +102,18 @@ export default async function AdminLayout({
   ];
 
   return (
-    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-6">
-      <AdminSidebar
+    <div className="admin-bleed -my-3 flex h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
+      <AdminHeader
         items={navItems}
         adminName={me.data.fullName}
         roles={me.data.roles}
       />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:items-stretch">
+        <AdminSidebar items={navItems} />
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-8">
+          {children}
+        </div>
+      </div>
     </div>
   );
 }

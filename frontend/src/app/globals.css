@@ -59,6 +59,12 @@ body {
   @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
 }
 
+/* Full-width section that escapes the centered page container and touches the viewport edges */
+.edge-to-edge {
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+}
+
 /* Near-full-width section that escapes the centered page container with a small side gap */
 .full-bleed {
   width: calc(100vw - 3rem);
@@ -76,6 +82,26 @@ body {
   .full-bleed {
     width: calc(100vw - 8rem);
     margin-left: calc(50% - 50vw + 4rem);
+  }
+}
+
+/* Tighter full-width layout used by the admin console */
+.admin-bleed {
+  width: calc(100vw - 1.5rem);
+  margin-left: calc(50% - 50vw + 0.75rem);
+}
+
+@media (min-width: 640px) {
+  .admin-bleed {
+    width: calc(100vw - 2rem);
+    margin-left: calc(50% - 50vw + 1rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .admin-bleed {
+    width: calc(100vw - 3rem);
+    margin-left: calc(50% - 50vw + 1.5rem);
   }
 }
 

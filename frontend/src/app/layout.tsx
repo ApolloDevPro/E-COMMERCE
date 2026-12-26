@@ -5,6 +5,7 @@ import { serverApiSafe } from "@/lib/server-api";
 import type { CartView } from "@/lib/types";
 import HeaderUser from "@/components/HeaderUser";
 import SearchBox from "@/components/SearchBox";
+import StorefrontOnly from "@/components/StorefrontOnly";
 
 export const metadata: Metadata = {
   title: {
@@ -74,6 +75,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className="h-full antialiased">
       <body className="flex min-h-full flex-col bg-slate-50 text-slate-900">
+        <StorefrontOnly>
         <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
           <div className="full-bleed flex flex-wrap items-center gap-3 py-3 md:flex-nowrap">
             <Link href="/" className="flex shrink-0 items-center gap-2">
@@ -150,9 +152,11 @@ export default async function RootLayout({
             </div>
           </nav>
         </header>
+        </StorefrontOnly>
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
 
+        <StorefrontOnly>
         <footer className="mt-10 border-t border-slate-200 bg-slate-900 text-slate-300">
           <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
             <div>
@@ -195,6 +199,7 @@ export default async function RootLayout({
             © {new Date().getFullYear()} ShopKart. All rights reserved.
           </div>
         </footer>
+        </StorefrontOnly>
       </body>
     </html>
   );

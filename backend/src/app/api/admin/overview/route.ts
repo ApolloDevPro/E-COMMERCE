@@ -41,6 +41,10 @@ export async function GET() {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const trendStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    const canViewOrders = session.user.permissions.some((p) =>
+      ["orders:view", "orders:manage"].includes(p),
+    );
     const saleStatuses = SALE_STATUSES as OrderStatus[];
     const [
       statusGroups,
@@ -62,6 +66,8 @@ export async function GET() {
       pendingReturnsCount,
       pendingRefundsCount,
       openTicketsCount,
+      trendOrders,
+      recentOrders,
     ] = await Promise.all([
       prisma.product.groupBy({
         by: ["status"],
@@ -151,7 +157,47 @@ export async function GET() {
       }),
       prisma.refund.count({ where: { status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] } } }),
       prisma.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER"] } } }),
+      prisma.order.findMany({
+        where: { placedAt: { gte: trendStart }, status: { in: saleStatuses } },
+        select: { placedAt: true, grandTotal: true },
+      }),
+      canViewOrders
+        ? prisma.order.findMany({
+            orderBy: { placedAt: "desc" },
+            take: 6,
+            select: {
+              id: true,
+              orderNumber: true,
+              customerName: true,
+              status: true,
+              paymentStatus: true,
+              grandTotal: true,
+              currency: true,
+              placedAt: true,
+              _count: { select: { items: true } },
+            },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const dayKey = (date: Date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const salesTrend = Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - index));
+      return {
+        date: dayKey(day),
+        label: day.toLocaleDateString("en-UG", { weekday: "short" }),
+        orders: 0,
+        revenue: 0,
+      };
+    });
+    const trendByDay = new Map(salesTrend.map((day) => [day.date, day]));
+    for (const order of trendOrders) {
+      const bucket = trendByDay.get(dayKey(order.placedAt));
+      if (!bucket) continue;
+      bucket.orders += 1;
+      bucket.revenue += Number(order.grandTotal);
+    }
 
     const productByStatus: Record<string, number> = {
       ACTIVE: 0,
@@ -218,6 +264,18 @@ export async function GET() {
         pendingRefundsCount,
         openTicketsCount,
       },
+      salesTrend,
+      recentOrders: recentOrders.map((order) => ({
+        id: order.id,
+        orderNumber: order.orderNumber,
+        customerName: order.customerName,
+        status: order.status,
+        paymentStatus: order.paymentStatus,
+        grandTotal: Number(order.grandTotal),
+        currency: order.currency,
+        placedAt: order.placedAt,
+        itemCount: order._count.items,
+      })),
       inventory: {
         outOfStockCount,
         lowStockCount,

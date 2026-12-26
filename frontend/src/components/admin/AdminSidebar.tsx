@@ -29,6 +29,39 @@ export type AdminNavItem = {
     | "audit";
 };
 
+const NAV_GROUPS: Array<{ label: string; hrefs: string[] }> = [
+  { label: "Overview", hrefs: ["/admin"] },
+  {
+    label: "Commerce",
+    hrefs: [
+      "/admin/orders",
+      "/admin/payments",
+      "/admin/returns",
+      "/admin/refunds",
+      "/admin/shipments",
+      "/admin/delivery",
+      "/admin/support",
+    ],
+  },
+  {
+    label: "Catalogue",
+    hrefs: [
+      "/admin/inventory",
+      "/admin/products",
+      "/admin/categories",
+      "/admin/brands",
+      "/admin/coupons",
+      "/admin/reviews",
+    ],
+  },
+  { label: "Insights", hrefs: ["/admin/reports"] },
+  { label: "Content", hrefs: ["/admin/banners", "/admin/content"] },
+  {
+    label: "Administration",
+    hrefs: ["/admin/users", "/admin/audit-logs", "/admin/settings"],
+  },
+];
+
 function NavIcon({ name }: { name: AdminNavItem["icon"] }) {
   switch (name) {
     case "overview":
@@ -176,36 +209,40 @@ function NavIcon({ name }: { name: AdminNavItem["icon"] }) {
   }
 }
 
-export default function AdminSidebar({
-  items,
-  adminName,
-  roles,
-}: {
-  items: AdminNavItem[];
-  adminName: string;
-  roles: string[];
-}) {
+export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
   const pathname = usePathname();
-  const primaryRole = (roles[0] ?? "STAFF").replaceAll("_", " ");
 
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
 
+  const grouped = NAV_GROUPS.map((group) => ({
+    label: group.label,
+    items: group.hrefs
+      .map((href) => items.find((item) => item.href === href))
+      .filter((item): item is AdminNavItem => Boolean(item)),
+  })).filter((group) => group.items.length > 0);
+
+  const groupedHrefs = new Set(grouped.flatMap((group) => group.items.map((item) => item.href)));
+  const ungrouped = items.filter((item) => !groupedHrefs.has(item.href));
+  if (ungrouped.length > 0) {
+    grouped.push({ label: "More", items: ungrouped });
+  }
+
   return (
-    <aside className="shrink-0 lg:w-60">
+    <aside className="shrink-0 lg:h-full lg:w-64">
       {/* Mobile horizontal tab bar */}
       <nav
         aria-label="Admin navigation"
-        className="flex gap-1.5 overflow-x-auto pb-2 lg:hidden"
+        className="flex shrink-0 gap-1.5 overflow-x-auto bg-slate-950 px-3 py-2.5 sm:px-4 lg:hidden"
       >
         {items.map((item) => (
           <Link
             key={item.href}
             href={item.href}
-            className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
+            className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
               isActive(item.href)
-                ? "bg-slate-900 text-white shadow-sm"
-                : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
             }`}
           >
             <NavIcon name={item.icon} />
@@ -215,46 +252,44 @@ export default function AdminSidebar({
       </nav>
 
       {/* Desktop sticky sidebar */}
-      <div className="card sticky top-[122px] hidden overflow-hidden lg:block">
-        <div className="border-b border-slate-100 bg-slate-900 px-4 py-4 text-white">
-          <p className="text-[10px] font-bold uppercase tracking-widest text-orange-400">
-            ShopKart Admin
-          </p>
-          <p className="mt-1 truncate text-sm font-bold">{adminName}</p>
-          <span className="mt-1.5 inline-block rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-200">
-            {primaryRole}
-          </span>
-        </div>
-
-        <nav aria-label="Admin sidebar" className="space-y-1 p-2.5">
-          {items.map((item) => {
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                  active
-                    ? "bg-orange-50 text-orange-700 ring-1 ring-orange-200"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-              >
-                <NavIcon name={item.icon} />
-                {item.label}
-              </Link>
-            );
-          })}
+      <div className="hidden h-full min-h-0 flex-col overflow-y-auto bg-slate-950 px-3 py-5 text-slate-300 lg:flex">
+        <nav aria-label="Admin sidebar" className="flex-1 space-y-6">
+          {grouped.map((group) => (
+            <div key={group.label}>
+              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
+                {group.label}
+              </p>
+              <div className="mt-2 space-y-0.5">
+                {group.items.map((item) => {
+                  const active = isActive(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? "page" : undefined}
+                      className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                        active
+                          ? "bg-white/10 text-white"
+                          : "text-slate-400 hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-orange-500"
+                        />
+                      )}
+                      <span className={active ? "text-orange-400" : "text-slate-500"}>
+                        <NavIcon name={item.icon} />
+                      </span>
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
-
-        <div className="border-t border-slate-100 p-2.5">
-          <Link
-            href="/"
-            className="flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
-          >
-            <span>View storefront</span>
-            <span aria-hidden="true">&nearr;</span>
-          </Link>
-        </div>
       </div>
     </aside>
   );
