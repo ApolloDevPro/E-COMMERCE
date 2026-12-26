@@ -75,7 +75,7 @@ export default async function RootLayout({
     <html lang="en" className="h-full antialiased">
       <body className="flex min-h-full flex-col bg-slate-50 text-slate-900">
         <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 md:flex-nowrap">
+          <div className="full-bleed flex flex-wrap items-center gap-3 py-3 md:flex-nowrap">
             <Link href="/" className="flex shrink-0 items-center gap-2">
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-600 text-lg font-black text-white">
                 S
@@ -137,7 +137,7 @@ export default async function RootLayout({
             </div>
           </div>
           <nav className="border-t border-slate-100 bg-white">
-            <div className="mx-auto flex max-w-7xl items-center gap-5 overflow-x-auto px-4 py-2 text-sm font-medium text-slate-600">
+            <div className="full-bleed flex items-center gap-5 overflow-x-auto py-2 text-sm font-medium text-slate-600">
               {navLinks.map((link) => (
                 <Link
                   key={link.href}

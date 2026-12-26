@@ -15,8 +15,14 @@ export async function POST(request: Request) {
 
     const store = await cookies();
     const guestToken = store.get(config.guestCartCookieName)?.value;
+    let merged = false;
     if (guestToken) {
-      await mergeGuestCartIntoUser(result.user.id, guestToken);
+      try {
+        await mergeGuestCartIntoUser(result.user.id, guestToken);
+        merged = true;
+      } catch (error) {
+        console.error("[auth] guest cart merge failed", error);
+      }
     }
 
     const response = ok({
@@ -26,7 +32,7 @@ export async function POST(request: Request) {
       flagReason: result.flagReason,
     });
     setSessionCookie(response, result.token, result.expiresAt);
-    if (guestToken) {
+    if (merged) {
       response.cookies.set(config.guestCartCookieName, "", {
         httpOnly: true,
         sameSite: "lax",

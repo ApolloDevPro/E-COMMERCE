@@ -4,6 +4,8 @@ import { API_URL } from "@/lib/api";
 const SERVER_API_URL = (process.env.API_URL ?? API_URL).replace(/\/$/, "");
 const SESSION_COOKIE_NAME =
   process.env.SESSION_COOKIE_NAME ?? "shopkart_session";
+const GUEST_CART_COOKIE_NAME =
+  process.env.GUEST_CART_COOKIE_NAME ?? "shopkart_guest_cart";
 
 export class ServerApiError extends Error {
   status: number;
@@ -19,12 +21,14 @@ export class ServerApiError extends Error {
 
 export async function serverApi<T>(path: string): Promise<T> {
   const store = await cookies();
-  // Forward only the session cookie — not every cookie on the domain — to
-  // avoid leaking unrelated third-party cookies to the backend.
+  // Forward only ShopKart's own session and guest-cart cookies — not every
+  // cookie on the domain — to avoid leaking unrelated third-party cookies.
+  const forwarded: string[] = [];
   const sessionValue = store.get(SESSION_COOKIE_NAME)?.value;
-  const cookieHeader = sessionValue
-    ? `${SESSION_COOKIE_NAME}=${sessionValue}`
-    : undefined;
+  if (sessionValue) forwarded.push(`${SESSION_COOKIE_NAME}=${sessionValue}`);
+  const guestCartValue = store.get(GUEST_CART_COOKIE_NAME)?.value;
+  if (guestCartValue) forwarded.push(`${GUEST_CART_COOKIE_NAME}=${guestCartValue}`);
+  const cookieHeader = forwarded.length > 0 ? forwarded.join("; ") : undefined;
 
   let res: Response;
   try {

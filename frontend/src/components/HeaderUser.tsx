@@ -52,6 +52,24 @@ export default function HeaderUser({
         </span>
         <span className="hidden sm:inline">Hi, {name.split(" ")[0]}</span>
       </Link>
+      <Link
+        href="/orders"
+        className="hidden text-slate-600 hover:text-orange-600 md:inline"
+      >
+        Orders
+      </Link>
+      <Link
+        href="/notifications"
+        className="hidden text-slate-600 hover:text-orange-600 md:inline"
+      >
+        Alerts
+      </Link>
+      <Link
+        href="/support"
+        className="hidden text-slate-600 hover:text-orange-600 md:inline"
+      >
+        Support
+      </Link>
       {isStaff && (
         <Link
           href="/admin/banners"

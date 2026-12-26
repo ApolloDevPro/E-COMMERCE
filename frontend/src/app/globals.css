@@ -15,6 +15,7 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
@@ -56,6 +57,26 @@ body {
 
 .badge {
   @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+}
+
+/* Near-full-width section that escapes the centered page container with a small side gap */
+.full-bleed {
+  width: calc(100vw - 3rem);
+  margin-left: calc(50% - 50vw + 1.5rem);
+}
+
+@media (min-width: 640px) {
+  .full-bleed {
+    width: calc(100vw - 5rem);
+    margin-left: calc(50% - 50vw + 2.5rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .full-bleed {
+    width: calc(100vw - 8rem);
+    margin-left: calc(50% - 50vw + 4rem);
+  }
 }
 
 /* Horizontal product shelf: 6 visible on desktop, swipeable on mobile */

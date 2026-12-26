@@ -529,6 +529,197 @@ const PRODUCTS = [
   },
 ];
 
+const DELIVERY_METHODS = [
+  {
+    code: "STANDARD",
+    name: "Standard Delivery",
+    description: "Delivered in 1–3 working days by our partner riders.",
+    baseFee: 5000,
+    perKgFee: 1000,
+    freeThreshold: 200000,
+    estimatedMinDays: 1,
+    estimatedMaxDays: 3,
+    sortOrder: 1,
+  },
+  {
+    code: "EXPRESS",
+    name: "Express Delivery",
+    description: "Same-day or next-day delivery in Kampala and surrounding areas.",
+    baseFee: 12000,
+    perKgFee: 1500,
+    freeThreshold: 500000,
+    estimatedMinDays: 1,
+    estimatedMaxDays: 1,
+    sortOrder: 2,
+  },
+];
+
+const DELIVERY_ZONES = [
+  { name: "Kampala Metro", districts: ["Kampala", "Wakiso", "Mukono"], feeOverride: 4000 },
+  { name: "Central", districts: ["Mpigi", "Masaka", "Mityana", "Luweero"], feeOverride: null },
+  { name: "Eastern", districts: ["Jinja", "Mbale", "Tororo", "Soroti"], feeOverride: null },
+  { name: "Northern", districts: ["Gulu", "Lira", "Kitgum", "Arua"], feeOverride: 8000 },
+  { name: "Western", districts: ["Mbarara", "Fort Portal", "Kasese", "Hoima", "Masindi"], feeOverride: 8000 },
+];
+
+const STORE_SETTINGS = {
+  siteName: "ShopKart",
+  description: "Uganda's online store for smartphones, laptops, fashion, home essentials and more.",
+  contactEmail: "support@shopkart.ug",
+  contactPhone: "+256700000000",
+  contactAddress: "Kampala, Uganda",
+  operatingStatus: "OPEN",
+  currency: "UGX",
+  taxRateBps: 0,
+  guestCheckoutEnabled: true,
+  returnWindowDays: 7,
+  codMaxAmount: 2000000,
+  paymentMethodsEnabled: ["MTN_MOBILE_MONEY", "AIRTEL_MONEY", "CARD", "BANK_TRANSFER", "CASH_ON_DELIVERY"],
+};
+
+const SUPPLIERS = [
+  { name: "Kampala Tech Distributors", contactName: "Peter Ssemakula", email: "sales@kampalatech.ug", phone: "+256772100001", address: "Plot 12, Kampala Road, Kampala" },
+  { name: "Nile Fashion Wholesale", contactName: "Grace Atim", email: "orders@nilefashion.ug", phone: "+256772100002", address: "Warehouse 4, Ntinda, Kampala" },
+  { name: "FreshHome Supplies Ltd", contactName: "John Mugisha", email: "supply@freshhome.ug", phone: "+256772100003", address: "Plot 7, Industrial Area, Kampala" },
+];
+
+const CONTENT_PAGES = [
+  {
+    slug: "about-us",
+    title: "About ShopKart",
+    metaTitle: "About ShopKart",
+    metaDescription: "Learn more about ShopKart, Uganda's online store for everyday essentials.",
+    body: "# About ShopKart\n\nShopKart is Uganda's trusted online store for smartphones, laptops, fashion, home essentials, beauty and groceries. We combine genuine products, fair prices and fast nationwide delivery.\n\n## Our promise\n\n- 100% genuine products sourced from authorised suppliers\n- Secure payments including mobile money, cards and cash on delivery\n- Delivery across all regions of Uganda\n- Friendly customer support and a 7-day return window",
+  },
+  {
+    slug: "privacy-policy",
+    title: "Privacy Policy",
+    metaTitle: "Privacy Policy",
+    metaDescription: "How ShopKart collects, uses and protects your personal information.",
+    body: "# Privacy Policy\n\nWe collect only the information needed to process your orders and improve your shopping experience. We never sell your personal data.\n\n## What we collect\n\n- Contact details such as name, email address, phone number and delivery address\n- Order and payment history\n- Device and usage information\n\n## How we use it\n\nWe use your information to fulfil orders, provide customer support, prevent fraud and send service notifications. You can opt out of marketing messages at any time from your account preferences.",
+  },
+  {
+    slug: "terms-of-service",
+    title: "Terms of Service",
+    metaTitle: "Terms of Service",
+    metaDescription: "The terms that govern your use of ShopKart.",
+    body: "# Terms of Service\n\nBy using ShopKart you agree to these terms.\n\n## Orders and payments\n\nAll orders are subject to availability and confirmation of payment. Prices are shown in Ugandan Shillings (UGX) and include applicable taxes.\n\n## Accounts\n\nYou are responsible for keeping your login details secure. Notify us immediately if you suspect unauthorised access to your account.",
+  },
+  {
+    slug: "shipping-policy",
+    title: "Shipping Policy",
+    metaTitle: "Shipping Policy",
+    metaDescription: "Delivery times, fees and coverage for ShopKart orders.",
+    body: "# Shipping Policy\n\nStandard delivery takes 1–3 working days and express delivery is available in Kampala Metro. Delivery fees start from UGX 5,000 and depend on your location and order weight.\n\nOrders are dispatched after payment confirmation (or immediately for cash on delivery). You will receive a tracking number as soon as your parcel leaves our warehouse.",
+  },
+  {
+    slug: "returns-policy",
+    title: "Returns & Refunds Policy",
+    metaTitle: "Returns & Refunds Policy",
+    metaDescription: "How to return an item and get a refund on ShopKart.",
+    body: "# Returns & Refunds Policy\n\nYou may request a return within 7 days of delivery if an item is damaged, defective, or not as described. Items must be unused and returned in their original packaging.\n\nOnce we receive and inspect the item, refunds are processed to your original payment method within 3–5 working days. Delivery fees are non-refundable unless the item was faulty or incorrect.",
+  },
+];
+
+const FAQS = [
+  { question: "How do I place an order on ShopKart?", answer: "Add products to your cart, proceed to checkout, enter your delivery details and choose a payment method. You will receive a confirmation message as soon as your order is placed.", category: "Orders", sortOrder: 1 },
+  { question: "Which payment methods do you accept?", answer: "We accept MTN Mobile Money, Airtel Money, Visa/Mastercard debit and credit cards, bank transfer and cash on delivery for eligible orders.", category: "Payments", sortOrder: 2 },
+  { question: "How long does delivery take?", answer: "Standard delivery takes 1–3 working days. Express delivery in Kampala Metro is same-day or next-day depending on the time of order.", category: "Delivery", sortOrder: 3 },
+  { question: "How much does delivery cost?", answer: "Delivery fees start from UGX 5,000 and are calculated from your location and order weight. Orders above UGX 200,000 qualify for free standard delivery.", category: "Delivery", sortOrder: 4 },
+  { question: "Can I return an item?", answer: "Yes. You can request a return within 7 days of delivery for damaged, defective or incorrect items. Visit your order page and choose 'Request return', or contact support.", category: "Returns", sortOrder: 5 },
+  { question: "How do I track my order?", answer: "If you have an account, open the order in 'My Orders' to see live status updates. Guest shoppers can track using the order number and email address on our Track Order page.", category: "Orders", sortOrder: 6 },
+  { question: "Do I need an account to check out?", answer: "No. Guest checkout is available. You will receive an email with your order tracking details so you can follow your delivery without creating an account.", category: "Orders", sortOrder: 7 },
+  { question: "How do I contact customer support?", answer: "Use the Contact page to send us a message, or email support@shopkart.ug. Signed-in customers can also follow up on tickets from the Support section of their account.", category: "Support", sortOrder: 8 },
+];
+
+async function seedCommerceOps() {
+  for (const method of DELIVERY_METHODS) {
+    const data = {
+      name: method.name,
+      description: method.description,
+      baseFee: method.baseFee,
+      perKgFee: method.perKgFee,
+      freeThreshold: method.freeThreshold,
+      estimatedMinDays: method.estimatedMinDays,
+      estimatedMaxDays: method.estimatedMaxDays,
+      isActive: true,
+      sortOrder: method.sortOrder,
+    };
+    await prisma.deliveryMethod.upsert({
+      where: { code: method.code },
+      update: data,
+      create: { code: method.code, ...data },
+    });
+  }
+  for (const zone of DELIVERY_ZONES) {
+    const data = { districts: zone.districts, feeOverride: zone.feeOverride, isActive: true };
+    await prisma.deliveryZone.upsert({
+      where: { name: zone.name },
+      update: data,
+      create: { name: zone.name, ...data },
+    });
+  }
+  for (const [key, value] of Object.entries(STORE_SETTINGS)) {
+    await prisma.siteSetting.upsert({
+      where: { key },
+      update: {},
+      create: { key, value },
+    });
+  }
+  for (const supplier of SUPPLIERS) {
+    const existing = await prisma.supplier.findFirst({ where: { name: supplier.name } });
+    if (existing) {
+      await prisma.supplier.update({ where: { id: existing.id }, data: { ...supplier, isActive: true } });
+    } else {
+      await prisma.supplier.create({ data: { ...supplier, isActive: true } });
+    }
+  }
+  for (const page of CONTENT_PAGES) {
+    await prisma.contentPage.upsert({
+      where: { slug: page.slug },
+      update: {
+        title: page.title,
+        body: page.body,
+        metaTitle: page.metaTitle,
+        metaDescription: page.metaDescription,
+      },
+      create: { ...page, isPublished: true },
+    });
+  }
+  for (const faq of FAQS) {
+    const existing = await prisma.faq.findFirst({ where: { question: faq.question } });
+    if (existing) {
+      await prisma.faq.update({
+        where: { id: existing.id },
+        data: { answer: faq.answer, category: faq.category, sortOrder: faq.sortOrder, isActive: true },
+      });
+    } else {
+      await prisma.faq.create({ data: { ...faq, isActive: true } });
+    }
+  }
+  const riderUser = await upsertUser({
+    fullName: "Moses Kato",
+    email: "rider@shopkart.ug",
+    phone: "+256700000010",
+    password: "Rider#ShopKart2026",
+    roles: ["DELIVERY_PERSONNEL"],
+  });
+  const riderData = {
+    fullName: "Moses Kato",
+    phone: "+256700000010",
+    vehicleType: "Motorcycle",
+    vehiclePlate: "UFD 123A",
+    zone: "Kampala Metro",
+    isActive: true,
+  };
+  const existingRider = await prisma.rider.findUnique({ where: { userId: riderUser.id } });
+  if (existingRider) {
+    await prisma.rider.update({ where: { id: existingRider.id }, data: riderData });
+  } else {
+    await prisma.rider.create({ data: { ...riderData, userId: riderUser.id } });
+  }
+}
+
 const COUPONS = [
   { code: "WELCOME10", description: "10% off your first order (max UGX 50,000)", type: "PERCENT", value: 10, maxDiscount: 50000, minSubtotal: 100000, maxUses: 1000, perUserLimit: 1, active: true },
   { code: "SAVE20K", description: "UGX 20,000 off orders above UGX 150,000", type: "FIXED", value: 20000, minSubtotal: 150000, maxUses: 500, perUserLimit: 3, active: true },
@@ -819,14 +1010,22 @@ async function main() {
     });
   }
 
-  const [products, variants, coupons] = await Promise.all([
+  await seedCommerceOps();
+
+  const [products, variants, coupons, methods, zones, pages, faqs] = await Promise.all([
     prisma.product.count(),
     prisma.productVariant.count(),
     prisma.coupon.count(),
+    prisma.deliveryMethod.count(),
+    prisma.deliveryZone.count(),
+    prisma.contentPage.count(),
+    prisma.faq.count(),
   ]);
   console.log(`Seed complete: ${products} products, ${variants} variants, ${coupons} coupons.`);
+  console.log(`Commerce ops: ${methods} delivery methods, ${zones} zones, ${pages} pages, ${faqs} FAQs.`);
   console.log(`Admin login: ${admin.email} / ${adminPassword}`);
   console.log(`Customer login: ${customerEmail} / ${customerPassword}`);
+  console.log(`Rider login: rider@shopkart.ug / Rider#ShopKart2026`);
   console.log(`Admin user id: ${admin.id}, customer id: ${customer.id}`);
 }
 

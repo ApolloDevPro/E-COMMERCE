@@ -1,6 +1,8 @@
 import { AppError, handleError, ok } from "@/lib/http";
 import { requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
+import { SALE_STATUSES } from "@/lib/orders";
+import type { OrderStatus } from "@prisma/client";
 
 const STAFF_PERMISSIONS = [
   "catalogue:manage",
@@ -8,6 +10,22 @@ const STAFF_PERMISSIONS = [
   "roles:manage",
   "content:manage",
   "reports:view",
+  "orders:view",
+  "orders:manage",
+  "inventory:manage",
+  "support:manage",
+  "payments:manage",
+  "refunds:manage",
+  "settings:manage",
+  "deliveries:manage",
+];
+
+const TO_PROCESS: OrderStatus[] = [
+  "PENDING",
+  "AWAITING_PAYMENT",
+  "CONFIRMED",
+  "PROCESSING",
+  "PACKED",
 ];
 
 export async function GET() {
@@ -21,6 +39,9 @@ export async function GET() {
     }
 
     const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const saleStatuses = SALE_STATUSES as OrderStatus[];
     const [
       statusGroups,
       featuredCount,
@@ -33,6 +54,14 @@ export async function GET() {
       topProducts,
       recentUsers,
       recentActivity,
+      ordersToday,
+      salesToday,
+      salesThisMonth,
+      toProcessCount,
+      pendingPaymentsCount,
+      pendingReturnsCount,
+      pendingRefundsCount,
+      openTicketsCount,
     ] = await Promise.all([
       prisma.product.groupBy({
         by: ["status"],
@@ -104,6 +133,24 @@ export async function GET() {
         take: 10,
         include: { user: { select: { fullName: true } } },
       }),
+      prisma.order.count({ where: { placedAt: { gte: startOfDay } } }),
+      prisma.order.aggregate({
+        where: { placedAt: { gte: startOfDay }, status: { in: saleStatuses } },
+        _count: { _all: true },
+        _sum: { grandTotal: true },
+      }),
+      prisma.order.aggregate({
+        where: { placedAt: { gte: startOfMonth }, status: { in: saleStatuses } },
+        _count: { _all: true },
+        _sum: { grandTotal: true },
+      }),
+      prisma.order.count({ where: { status: { in: TO_PROCESS } } }),
+      prisma.payment.count({ where: { status: { in: ["PENDING", "PROCESSING"] } } }),
+      prisma.returnRequest.count({
+        where: { status: { in: ["REQUESTED", "APPROVED", "RECEIVED", "INSPECTED"] } },
+      }),
+      prisma.refund.count({ where: { status: { in: ["REQUESTED", "APPROVED", "PROCESSING"] } } }),
+      prisma.supportTicket.count({ where: { status: { in: ["OPEN", "IN_PROGRESS", "WAITING_CUSTOMER"] } } }),
     ]);
 
     const productByStatus: Record<string, number> = {
@@ -158,6 +205,18 @@ export async function GET() {
         totalBanners: banners.length,
         totalImpressions,
         totalClicks,
+      },
+      commerce: {
+        ordersToday,
+        salesTodayCount: salesToday._count._all,
+        salesTodayValue: Number(salesToday._sum.grandTotal ?? 0),
+        salesThisMonthCount: salesThisMonth._count._all,
+        salesThisMonthValue: Number(salesThisMonth._sum.grandTotal ?? 0),
+        toProcessCount,
+        pendingPaymentsCount,
+        pendingReturnsCount,
+        pendingRefundsCount,
+        openTicketsCount,
       },
       inventory: {
         outOfStockCount,

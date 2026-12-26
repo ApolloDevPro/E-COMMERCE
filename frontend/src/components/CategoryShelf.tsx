@@ -68,7 +68,7 @@ export default function CategoryShelf({
   if (items.length === 0) return null;
 
   return (
-    <section className="mt-8" aria-label="Shop by category">
+    <section className="full-bleed mt-8" aria-label="Shop by category">
       <div className="mb-3 flex items-end justify-between gap-4">
         <h2 className="text-lg font-bold text-slate-900 sm:text-xl">Shop by category</h2>
         <div className="flex shrink-0 items-center gap-3">

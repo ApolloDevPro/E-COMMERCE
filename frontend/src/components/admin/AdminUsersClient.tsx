@@ -46,6 +46,7 @@ export default function AdminUsersClient({
   canManageRoles: boolean;
 }) {
   const router = useRouter();
+  const [now] = useState(() => Date.now());
   const [prevInitial, setPrevInitial] = useState(initialUsers);
   const [users, setUsers] = useState<AdminUserRow[]>(initialUsers);
   const [search, setSearch] = useState("");
@@ -232,7 +233,7 @@ export default function AdminUsersClient({
             {filtered.map((user) => {
               const busy = busyId === user.id;
               const isLocked =
-                Boolean(user.lockedUntil) && new Date(user.lockedUntil!).getTime() > Date.now();
+                Boolean(user.lockedUntil) && new Date(user.lockedUntil!).getTime() > now;
               return (
                 <tr key={user.id} className="align-middle transition hover:bg-slate-50/70">
                   <td className="px-4 py-3">

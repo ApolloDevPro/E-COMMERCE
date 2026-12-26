@@ -69,7 +69,7 @@ export default function SearchBox({ defaultValue = "" }: { defaultValue?: string
   }
 
   return (
-    <div className="relative order-3 w-full md:order-none md:flex-1">
+    <div className="relative order-3 w-full md:order-none md:flex-1 md:max-w-2xl">
       <form onSubmit={handleSubmit} role="search" autoComplete="off">
         <div className="flex">
           <input

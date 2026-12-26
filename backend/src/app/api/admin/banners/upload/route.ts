@@ -8,6 +8,7 @@ import {
   IMAGE_MIME_TYPES,
   MAX_IMAGE_BYTES,
   bannerUploadsDir,
+  detectImageMime,
   publicBaseUrl,
 } from "@/lib/uploads";
 
@@ -33,15 +34,24 @@ export async function POST(request: Request) {
     if (file.size > MAX_IMAGE_BYTES) {
       throw new AppError("Images must be 5 MB or smaller", 413, "IMAGE_TOO_LARGE");
     }
-    await mkdir(bannerUploadsDir, { recursive: true });
-    const filename = `${Date.now()}-${randomBytes(8).toString("hex")}.${ext}`;
     const buffer = Buffer.from(await file.arrayBuffer());
+    const detected = detectImageMime(buffer);
+    if (!detected || detected !== file.type) {
+      throw new AppError(
+        "The selected file is not a valid JPEG, PNG, WebP or GIF image",
+        415,
+        "UNSUPPORTED_IMAGE_TYPE",
+      );
+    }
+    const detectedExt = IMAGE_MIME_TYPES[detected];
+    await mkdir(bannerUploadsDir, { recursive: true });
+    const filename = `${Date.now()}-${randomBytes(8).toString("hex")}.${detectedExt}`;
     await writeFile(path.join(bannerUploadsDir, filename), buffer);
     return ok({
       url: `${publicBaseUrl()}/uploads/banners/${filename}`,
       filename,
       size: file.size,
-      type: file.type,
+      type: detected,
     });
   } catch (error) {
     return handleError(error);

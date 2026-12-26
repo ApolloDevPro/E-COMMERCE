@@ -27,7 +27,12 @@ export default function CartClient({ initial }: { initial: CartView }) {
   const [message, setMessage] = useState<string | null>(null);
   const [coupon, setCoupon] = useState("");
 
-  async function run(key: string, url: string, init?: RequestInit, successMessage?: string) {
+  async function run(
+    key: string,
+    url: string,
+    init?: RequestInit,
+    successMessage?: string,
+  ): Promise<boolean> {
     setBusy(key);
     setError(null);
     setMessage(null);
@@ -36,13 +41,15 @@ export default function CartClient({ initial }: { initial: CartView }) {
       const json = await res.json();
       if (!res.ok) {
         setError(json?.error?.message ?? "Something went wrong");
-        return;
+        return false;
       }
       if (json.data && Array.isArray(json.data.items)) setView(json.data as CartView);
       if (successMessage) setMessage(successMessage);
       router.refresh();
+      return true;
     } catch {
       setError("Network error. Please try again.");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -59,7 +66,7 @@ export default function CartClient({ initial }: { initial: CartView }) {
 
   async function applyCoupon(event: FormEvent) {
     event.preventDefault();
-    await run(
+    const applied = await run(
       "coupon",
       "/api/cart/coupon",
       {
@@ -69,7 +76,7 @@ export default function CartClient({ initial }: { initial: CartView }) {
       },
       "Coupon applied.",
     );
-    setCoupon("");
+    if (applied) setCoupon("");
   }
 
   const { summary } = view;
@@ -348,14 +355,15 @@ export default function CartClient({ initial }: { initial: CartView }) {
             </p>
           )}
 
-          <button
-            type="button"
-            disabled
-            className="btn-primary mt-4 w-full"
-            title="Checkout arrives in a later milestone"
-          >
-            Proceed to checkout (coming soon)
-          </button>
+          {view.items.length > 0 ? (
+            <Link href="/checkout" className="btn-primary mt-4 flex w-full justify-center">
+              Proceed to checkout
+            </Link>
+          ) : (
+            <button type="button" disabled className="btn-primary mt-4 w-full">
+              Proceed to checkout
+            </button>
+          )}
           <button
             type="button"
             disabled={

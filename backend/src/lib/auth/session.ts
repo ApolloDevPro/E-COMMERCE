@@ -145,6 +145,18 @@ export async function requirePermission(permission: string): Promise<SessionCont
   return context;
 }
 
+export async function requireAnyPermission(permissions: string[]): Promise<SessionContext> {
+  const context = await requireUser();
+  if (!permissions.some((p) => context.user.permissions.includes(p))) {
+    throw new AppError(
+      "You do not have permission to perform this action",
+      403,
+      "FORBIDDEN",
+    );
+  }
+  return context;
+}
+
 export function tokenFromRequest(request: NextRequest): string | null {
   const store = request.cookies.get(config.sessionCookieName);
   return store?.value ?? null;

@@ -273,13 +273,16 @@ export async function deleteBanner(id: string) {
 }
 
 export async function trackBannerImpression(id: string) {
-  const result = await prisma.banner.updateMany({
+  const banner = await prisma.banner.findUnique({ where: { id } });
+  if (!banner) throw new AppError("Banner not found", 404, "BANNER_NOT_FOUND");
+  const now = new Date();
+  if (!isBannerVisible(banner, now)) {
+    throw new AppError("This promotion is no longer active", 410, "BANNER_EXPIRED");
+  }
+  await prisma.banner.update({
     where: { id },
     data: { impressionCount: { increment: 1 } },
   });
-  if (result.count === 0) {
-    throw new AppError("Banner not found", 404, "BANNER_NOT_FOUND");
-  }
   return { tracked: true };
 }
 

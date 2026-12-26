@@ -47,7 +47,7 @@ export default function ForgotPasswordForm() {
         <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{result.message}</p>
         {result.devCode && (
           <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-            Development mode â€” reset code: <strong>{result.devCode}</strong>
+            Development mode — reset code: <strong>{result.devCode}</strong>
           </p>
         )}
         <Link href={`/reset-password?${query.toString()}`} className="btn-primary block w-full text-center">

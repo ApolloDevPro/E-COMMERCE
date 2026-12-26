@@ -25,6 +25,20 @@ export async function PATCH(
       throw new AppError("You cannot suspend your own account", 422, "CANNOT_SUSPEND_SELF");
     }
 
+    if (target.id !== session.user.id && !session.user.roles.includes("SUPER_ADMIN")) {
+      const targetRoles = await prisma.userRole.findMany({
+        where: { userId: id },
+        include: { role: { select: { code: true } } },
+      });
+      if (targetRoles.some((r) => r.role.code === "SUPER_ADMIN")) {
+        throw new AppError(
+          "Only a super administrator can manage another super administrator",
+          403,
+          "FORBIDDEN",
+        );
+      }
+    }
+
     if (body.action === "ACTIVATE") {
       await prisma.user.update({
         where: { id },

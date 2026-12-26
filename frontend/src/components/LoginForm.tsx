@@ -6,6 +6,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+function safeNextPath(value: string | null): string {
+  if (!value || !value.startsWith("/")) return "/";
+  if (value.startsWith("//") || value.startsWith("/\\")) return "/";
+  return value;
+}
+
 export default function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -50,7 +56,7 @@ export default function LoginForm() {
         );
         return;
       }
-      router.push(next && next.startsWith("/") ? next : "/");
+      router.push(safeNextPath(next));
       router.refresh();
     } catch {
       setError("Network error. Please try again.");
@@ -75,7 +81,7 @@ export default function LoginForm() {
         setError(json?.error?.message ?? "Could not verify the code");
         return;
       }
-      router.push(next && next.startsWith("/") ? next : "/");
+      router.push(safeNextPath(next));
       router.refresh();
     } catch {
       setError("Network error. Please try again.");

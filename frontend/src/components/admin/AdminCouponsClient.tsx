@@ -62,6 +62,7 @@ export default function AdminCouponsClient({
   initial: AdminCouponRow[];
 }) {
   const router = useRouter();
+  const [now] = useState(() => Date.now());
   const [prevInitial, setPrevInitial] = useState(initial);
   const [coupons, setCoupons] = useState<AdminCouponRow[]>(initial);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -237,7 +238,7 @@ export default function AdminCouponsClient({
               </tr>
             )}
             {coupons.map((c) => {
-              const expired = c.endsAt ? new Date(c.endsAt).getTime() < Date.now() : false;
+              const expired = c.endsAt ? new Date(c.endsAt).getTime() < now : false;
               return (
                 <tr key={c.id} className="align-middle transition hover:bg-slate-50/70">
                   <td className="px-4 py-3">

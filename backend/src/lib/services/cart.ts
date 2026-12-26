@@ -141,14 +141,11 @@ export async function validateCoupon(
   if (minSubtotal !== null && subtotal < minSubtotal) {
     return invalid(`This coupon requires a minimum spend of ${minSubtotal.toFixed(2)}`);
   }
-  if (coupon.perUserLimit !== null) {
+  if (coupon.perUserLimit !== null && userId) {
     const used = await prisma.couponRedemption.count({
-      where: { couponId: coupon.id, userId: userId ?? null },
+      where: { couponId: coupon.id, userId },
     });
-    const anonymousUsed = await prisma.couponRedemption.count({
-      where: { couponId: coupon.id, userId: null },
-    });
-    if (userId ? used >= coupon.perUserLimit : anonymousUsed >= coupon.perUserLimit) {
+    if (used >= coupon.perUserLimit) {
       return invalid("You have already used this coupon the maximum number of times");
     }
   }
@@ -439,11 +436,15 @@ export async function saveForLater(owner: CartOwner, itemId: string): Promise<Ca
     where: { cartId: item.cartId, variantId: item.variantId, state: "SAVED_FOR_LATER" },
   });
   if (saved) {
+    const maxQuantity = item.variant.isActive && item.variant.product.status === "ACTIVE"
+      ? maxPurchasableQuantity(item.variant.stockQuantity)
+      : 0;
+    const cap = Math.max(1, Math.min(maxQuantity, MAX_LINE_QUANTITY));
     await prisma.$transaction([
       prisma.cartItem.update({
         where: { id: saved.id },
         data: {
-          quantity: Math.min(saved.quantity + item.quantity, MAX_LINE_QUANTITY),
+          quantity: Math.min(saved.quantity + item.quantity, cap),
         },
       }),
       prisma.cartItem.delete({ where: { id: item.id } }),

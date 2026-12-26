@@ -22,7 +22,7 @@ import {
 import { getAccessProfile } from "@/lib/auth/rbac";
 import type { NextResponse } from "next/server";
 import { devOtpPayload, issueOtp, verifyOtp } from "@/lib/services/otp";
-import type { User } from "@prisma/client";
+import { Prisma, type User } from "@prisma/client";
 
 // ---------------------------------------------------------------- schemas
 
@@ -230,12 +230,15 @@ export async function register(
     select: { id: true, email: true, phone: true, pendingEmail: true, pendingPhone: true },
   });
   if (existing) {
-    if (
-      (email && (existing.email === email || existing.pendingEmail === email)) ||
-      (phone && (existing.phone === phone || existing.pendingPhone === phone))
-    ) {
+    const emailConflict = Boolean(
+      email && (existing.email === email || existing.pendingEmail === email),
+    );
+    const phoneConflict = Boolean(
+      phone && (existing.phone === phone || existing.pendingPhone === phone),
+    );
+    if (emailConflict || phoneConflict) {
       throw new AppError(
-        email && existing.email === email
+        emailConflict
           ? "An account with this email address already exists"
           : "An account with this phone number already exists",
         409,
@@ -245,20 +248,40 @@ export async function register(
   }
 
   const passwordHash = await hashPassword(input.password);
-  const user = await prisma.user.create({
-    data: {
-      fullName: input.fullName.trim(),
-      email: email ?? null,
-      phone: phone ?? null,
-      passwordHash,
-      status: "PENDING_VERIFICATION",
-      termsAcceptedAt: new Date(),
-      termsVersion: TERMS_VERSION,
-      roles: {
-        create: { role: { connect: { code: "CUSTOMER" } } },
+  let user: User;
+  try {
+    user = await prisma.user.create({
+      data: {
+        fullName: input.fullName.trim(),
+        email: email ?? null,
+        phone: phone ?? null,
+        passwordHash,
+        status: "PENDING_VERIFICATION",
+        termsAcceptedAt: new Date(),
+        termsVersion: TERMS_VERSION,
+        roles: {
+          create: { role: { connect: { code: "CUSTOMER" } } },
+        },
       },
-    },
-  });
+    });
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const target = String(
+        (error.meta as { target?: unknown } | undefined)?.target ?? "",
+      );
+      throw new AppError(
+        target.includes("phone")
+          ? "An account with this phone number already exists"
+          : "An account with this email address already exists",
+        409,
+        "IDENTIFIER_IN_USE",
+      );
+    }
+    throw error;
+  }
 
   const verifications: Array<{
     channel: "email" | "phone";
@@ -536,16 +559,29 @@ export async function login(
 
   const valid = await verifyPassword(input.password, user.passwordHash);
   if (!valid) {
-    const failed = user.failedLoginAttempts + 1;
-    const shouldLock = failed >= config.loginMaxFailedAttempts;
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        failedLoginAttempts: shouldLock ? 0 : failed,
-        lockedUntil: shouldLock
-          ? new Date(Date.now() + config.loginLockMinutes * 60 * 1000)
-          : user.lockedUntil,
-      },
+    // Increment the failure counter atomically under a row lock so concurrent
+    // login attempts can neither lose failures nor race past the lock.
+    const { shouldLock, locked } = await prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ failedLoginAttempts: number; lockedUntil: Date | null }>
+      >`SELECT "failedLoginAttempts", "lockedUntil" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+      const current = rows[0];
+      if (!current) return { shouldLock: false, locked: false };
+      if (current.lockedUntil && current.lockedUntil.getTime() > Date.now()) {
+        return { shouldLock: false, locked: true };
+      }
+      const failed = current.failedLoginAttempts + 1;
+      const shouldLockNow = failed >= config.loginMaxFailedAttempts;
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginAttempts: shouldLockNow ? 0 : failed,
+          lockedUntil: shouldLockNow
+            ? new Date(Date.now() + config.loginLockMinutes * 60 * 1000)
+            : null,
+        },
+      });
+      return { shouldLock: shouldLockNow, locked: false };
     });
     await prisma.loginHistory.create({
       data: {
@@ -554,9 +590,20 @@ export async function login(
         success: false,
         ipAddress: ip,
         userAgent: ua,
-        reason: shouldLock ? "Too many failed attempts" : "Incorrect password",
+        reason: locked
+          ? "Account temporarily locked"
+          : shouldLock
+            ? "Too many failed attempts"
+            : "Incorrect password",
       },
     });
+    if (locked) {
+      throw new AppError(
+        "Too many failed attempts. Try again in a few minutes.",
+        423,
+        "ACCOUNT_LOCKED",
+      );
+    }
     if (shouldLock) {
       throw new AppError(
         `Too many failed attempts. Your account is locked for ${config.loginLockMinutes} minutes.`,
@@ -696,6 +743,7 @@ export async function resetPassword(input: z.infer<typeof resetPasswordSchema>) 
     purposes: ["PASSWORD_RESET"],
     code: input.code,
     token: input.token,
+    consume: false,
   });
   if (!record.userId) {
     throw new AppError("This reset link is not valid", 400, "OTP_INVALID");
@@ -725,16 +773,27 @@ export async function resetPassword(input: z.infer<typeof resetPasswordSchema>) 
   }
 
   const passwordHash = await hashPassword(input.newPassword);
-  await prisma.$transaction([
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    const consumed = await tx.otpCode.updateMany({
+      where: { id: record.id, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    if (consumed.count === 0) {
+      throw new AppError(
+        "This verification code is invalid or has already been used",
+        400,
+        "OTP_INVALID",
+      );
+    }
+    await tx.user.update({
       where: { id: user.id },
       data: { passwordHash, failedLoginAttempts: 0, lockedUntil: null },
-    }),
-    prisma.session.updateMany({
+    });
+    await tx.session.updateMany({
       where: { userId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },
-    }),
-  ]);
+    });
+  });
   await audit({ userId: user.id, action: "password_reset" });
   return { message: "Your password has been reset. Sign in with your new password." };
 }

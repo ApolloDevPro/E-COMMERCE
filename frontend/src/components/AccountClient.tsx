@@ -85,9 +85,9 @@ async function api(url: string, method: string, body?: unknown): Promise<ApiResu
 }
 
 function formatDateTime(value: string | Date | null | undefined): string {
-  if (!value) return "â€”";
+  if (!value) return "—";
   const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "â€”";
+  if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString();
 }
 
@@ -456,7 +456,7 @@ function AddressSection({
                   )}
                 </h3>
               </div>
-              <p className="mt-1 text-sm text-slate-700">{address.recipientName} Â· {address.phone}</p>
+              <p className="mt-1 text-sm text-slate-700">{address.recipientName} · {address.phone}</p>
               <p className="mt-1 text-sm text-slate-600">
                 {address.streetLine}, {address.area}, {address.city}, {address.district}
               </p>
@@ -783,7 +783,7 @@ function SecuritySection({
                   {session.userAgent ? session.userAgent.slice(0, 80) : "Unknown device"}
                 </p>
                 <p className="text-xs text-slate-500">
-                  IP {session.ipAddress ?? "unknown"} Â· Last seen {formatDateTime(session.lastSeenAt)} Â· Expires {formatDateTime(session.expiresAt)}
+                  IP {session.ipAddress ?? "unknown"} · Last seen {formatDateTime(session.lastSeenAt)} · Expires {formatDateTime(session.expiresAt)}
                 </p>
               </div>
               <button type="button" onClick={() => revokeSession(session.id, session.current)} className="btn-secondary px-3 py-1 text-xs">
@@ -820,7 +820,7 @@ function SecuritySection({
                       </span>
                       {entry.flagged && <span className="badge ml-1 bg-amber-100 text-amber-800">flagged</span>}
                     </td>
-                    <td className="py-2 pr-3">{entry.ipAddress ?? "â€”"}</td>
+                    <td className="py-2 pr-3">{entry.ipAddress ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -949,15 +949,15 @@ function PreferencesSection({
               <option value="en">English</option>
               <option value="lg">Luganda</option>
               <option value="sw">Kiswahili</option>
-              <option value="fr">FranÃ§ais</option>
+              <option value="fr">Français</option>
             </select>
           </div>
           <div>
             <label htmlFor="pref-curr" className="label">Currency</label>
             <select id="pref-curr" value={currency} onChange={(e) => setCurrency(e.target.value)} className="input">
-              <option value="UGX">UGX â€” Ugandan Shilling</option>
-              <option value="USD">USD â€” US Dollar</option>
-              <option value="KES">KES â€” Kenyan Shilling</option>
+              <option value="UGX">UGX — Ugandan Shilling</option>
+              <option value="USD">USD — US Dollar</option>
+              <option value="KES">KES — Kenyan Shilling</option>
             </select>
           </div>
         </div>

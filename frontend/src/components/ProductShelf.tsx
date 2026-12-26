@@ -56,7 +56,7 @@ export default function ProductShelf({
   if (products.length === 0) return null;
 
   return (
-    <section className="mt-8" aria-label={title}>
+    <section className="full-bleed mt-8" aria-label={title}>
       <div className="mb-3 flex items-end justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900 sm:text-xl">{title}</h2>

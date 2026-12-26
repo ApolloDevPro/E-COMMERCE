@@ -16,6 +16,10 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
   - **New arrivals**
 - **Catalog, search & discovery**: full-text search with suggestions, category/brand/price/rating/availability filters, sorting, and pagination across `/shop`, `/deals`, `/best-sellers`, `/new-arrivals`, `/search`, `/category/[slug]`, and `/brand/[slug]`.
 - **Product pages & shopping**: variant selection, image gallery, reviews, quick-add to cart, persistent guest/user cart with save-for-later & coupon support, and multiple/shareable wishlists.
+- **Checkout & payments (`/checkout`)**: guest and signed-in checkout, delivery method/zone selection with live fee preview, coupon review, payment method choice (MTN MoMo, Airtel Money, card, bank transfer, cash on delivery), order placement with idempotency, and payment instructions with dev simulation for pending mobile money/card payments.
+- **Orders & tracking**: order history (`/orders`), order detail with status timeline, payment retry/simulation, cancellation, return requests (`/orders/[orderNumber]`), and guest order tracking via email OTP (`/orders/track`).
+- **Notifications (`/notifications`)**: in-app notification centre for order, payment, return and account updates.
+- **Support (`/support`, `/contact`)**: contact form, signed-in ticket list with replies/close, and guest support requests.
 - **Accounts & security**: email/phone registration, verification OTPs, password reset, optional 2FA, session management, login history, address book, preferences, data export, and account deletion requests.
 
 ### Admin Dashboard (`/admin`)
@@ -26,6 +30,15 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
 - **Brands (`/admin/brands`)**: create/edit/delete brands with logo URLs and product counts.
 - **Hero Banners (`/admin/banners`)**: full banner management with image uploads, scheduling, themes, targeting, live previews, and analytics.
 - **Users & Roles (`/admin/users`)**: search & filter user accounts and assign RBAC roles (`roles:manage` permission required).
+- **Orders (`/admin/orders`)**: filter by status/payment/search, inspect items, totals and status history, advance fulfilment statuses, assign riders, record cash on delivery, and cancel orders.
+- **Payments (`/admin/payments`)**: confirm or reject manual mobile money/bank payments.
+- **Inventory (`/admin/inventory`)**: stock levels with low/out-of-stock filters, manual stock adjustments, movement ledger, suppliers and purchase orders (create/approve/receive).
+- **Delivery (`/admin/delivery`, `/admin/shipments`)**: delivery methods, zones and riders management; shipment list, rider assignment and delivery status updates with tracking events.
+- **Returns & Refunds (`/admin/returns`, `/admin/refunds`)**: approve/reject/cancel return requests, receive items, record inspections, complete returns, and approve/reject/process refunds.
+- **Support (`/admin/support`)**: ticket inbox with filters, customer replies, internal notes and status/priority/category updates.
+- **Reports (`/admin/reports`)**: date-range sales, payments, refunds, returns, customer and inventory reports with CSV export.
+- **Settings (`/admin/settings`)**: store profile, operating status, currency, tax, return window, COD limit, guest checkout and enabled payment methods.
+- **Pages & FAQs (`/admin/content`)**: manage informational pages (SEO metadata, publish state) and FAQs.
 
 ---
 
@@ -165,6 +178,7 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 | --- | --- | --- |
 | **Super Admin / Admin** | `admin@shopkart.ug` | `Admin#ShopKart2026` |
 | **Customer** | `customer@shopkart.ug` | `Customer#ShopKart2026` |
+| **Delivery rider** | `rider@shopkart.ug` | `Rider#ShopKart2026` |
 
 - Sign in to the **Admin Dashboard** at **http://localhost:3001/login?next=/admin** (then navigate to `/admin`).
 - Always override `SEED_ADMIN_PASSWORD` and `SEED_CUSTOMER_PASSWORD` and set `EXPOSE_DEV_CODES=false` outside local development.
@@ -179,13 +193,27 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 - **Account (`/api/me`)**: profile, `/addresses`, `/addresses/:id`, `/contact`, `/password`, `/preferences`, `/sessions`, `/sessions/:id`, `/login-history`, `/two-factor`, `/export`, `/deletion-request`
 - **Storefront & Catalogue**: `/api/home`, `/api/hero`, `/api/hero/:id/impression`, `/api/hero/:id/click`, `/api/products`, `/api/products/:slug`, `/api/categories`, `/api/brands`, `/api/search/suggest`
 - **Cart & Wishlists**: `/api/cart`, `/api/cart/coupon`, `/api/cart/items`, `/api/cart/items/:id` (`move-to-cart`, `save-for-later`), `/api/wishlists`, `/api/wishlists/toggle`, `/api/wishlists/:id` (`items`, `share`), `/api/wishlists/shared/:token`
+- **Checkout, Orders & Payments**: `/api/checkout/preview`, `/api/orders`, `/api/orders/:id`, `/api/orders/:id/cancel`, `/api/orders/track`, `/api/orders/track/verify`, `/api/orders/track/:orderNumber`, `/api/payments/initiate`, `/api/payments/:reference`, `/api/payments/:reference/simulate`, `/api/payments/callback`
+- **Returns, Notifications & Support**: `/api/returns`, `/api/returns/:id`, `/api/notifications`, `/api/notifications/:id/read`, `/api/notifications/read-all`, `/api/support/contact`, `/api/support/tickets`, `/api/support/tickets/:id`, `/api/support/tickets/:id/messages`, `/api/support/tickets/:id/close`
+- **Storefront content**: `/api/settings/public`, `/api/pages/:slug`, `/api/faqs`
 - **Admin (RBAC-protected)**:
-  - `GET /api/admin/overview` — live KPIs, inventory alerts, top products, recent users, audit logs
+  - `GET /api/admin/overview` — live KPIs (including commerce snapshot), inventory alerts, top products, recent users, audit logs
   - `/api/admin/products`, `/api/admin/products/:id`, `/api/admin/products/:id/status`
   - `/api/admin/categories`, `/api/admin/categories/:id`
   - `/api/admin/brands`, `/api/admin/brands/:id`
   - `/api/admin/banners`, `/api/admin/banners/:id`, `/api/admin/banners/upload`
   - `/api/admin/users`, `PUT /api/admin/users/:id/roles`
+  - `/api/admin/orders`, `/api/admin/orders/:id`, `/api/admin/orders/:id/cancel`
+  - `/api/admin/payments`, `POST /api/admin/payments/:id/verify`
+  - `/api/admin/inventory`, `/api/admin/inventory/movements`, `POST /api/admin/inventory/:variantId/adjust`
+  - `/api/admin/suppliers`, `/api/admin/suppliers/:id`, `/api/admin/purchase-orders`, `/api/admin/purchase-orders/:id` (`approve`, `receive`)
+  - `/api/admin/delivery/methods`, `/api/admin/delivery/zones`, `/api/admin/delivery/riders` (+ `/:id`)
+  - `/api/admin/shipments`, `/api/admin/shipments/:id`, `POST /api/admin/shipments/:id/assign`
+  - `/api/admin/returns`, `/api/admin/returns/:id` (`receive`, `inspect`, `complete`)
+  - `/api/admin/refunds`, `/api/admin/refunds/:id`
+  - `/api/admin/support/tickets`, `/api/admin/support/tickets/:id` (`messages`)
+  - `GET /api/admin/reports` (`?format=csv` for export)
+  - `/api/admin/settings`, `/api/admin/pages`, `/api/admin/pages/:id`, `/api/admin/faqs`, `/api/admin/faqs/:id`
 
 ---
 
@@ -194,11 +222,18 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 Roles seeded in the database: `SUPER_ADMIN`, `ADMINISTRATOR`, `CUSTOMER`, `SELLER`, `DELIVERY_PERSONNEL`, `CUSTOMER_SUPPORT_AGENT`, `FINANCE_OFFICER`, and `INVENTORY_MANAGER`.
 
 Key admin permissions:
-- `catalogue:manage` — Products, categories, and brands
-- `content:manage` — Homepage hero banners
-- `users:manage` — View registered users
+- `catalogue:manage` — Products, categories, brands, coupons and reviews
+- `content:manage` — Homepage hero banners, content pages and FAQs
+- `users:manage` — View registered users and audit logs
 - `roles:manage` — Assign roles to users (`SUPER_ADMIN` only by default)
-- `reports:view` — Admin dashboard overview metrics
+- `orders:view` / `orders:manage` — View and manage orders, shipments and returns
+- `payments:manage` — Verify manual payments
+- `refunds:manage` — Manage refunds
+- `inventory:manage` — Stock adjustments, suppliers and purchase orders
+- `deliveries:manage` — Delivery methods, zones, riders and shipments
+- `support:manage` — Support ticket inbox
+- `settings:manage` — Store settings
+- `reports:view` — Admin dashboard overview and reports
 
 ---
 

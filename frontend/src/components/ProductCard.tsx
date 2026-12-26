@@ -13,10 +13,8 @@ export default function ProductCard({ product }: { product: ProductCardData }) {
         : { text: "In stock", cls: "bg-emerald-100 text-emerald-700" };
 
   return (
-    <Link
-      href={`/products/${product.slug}`}
-      className="group card relative flex flex-col overflow-hidden transition-shadow hover:shadow-md"
-    >
+    <div className="group card relative flex flex-col overflow-hidden transition-shadow hover:shadow-md">
+      <Link href={`/products/${product.slug}`} className="flex flex-1 flex-col">
       <div className="relative aspect-square overflow-hidden bg-slate-100">
         {product.image ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -71,8 +69,9 @@ export default function ProductCard({ product }: { product: ProductCardData }) {
           )}
         </div>
       </div>
+      </Link>
       <QuickAddButton productSlug={product.slug} inStock={product.inStock} />
-    </Link>
+    </div>
   );
 }
 

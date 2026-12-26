@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { OtpPurpose } from "@prisma/client";
 import { config } from "@/lib/config";
 import { AppError } from "@/lib/http";
@@ -125,11 +126,18 @@ export type VerifiedOtp = {
   purpose: OtpPurpose;
 };
 
+function safeEqualHex(a: string, b: string): boolean {
+  const left = Buffer.from(a, "hex");
+  const right = Buffer.from(b, "hex");
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
 export async function verifyOtp(input: {
   identifier: string;
   purposes: OtpPurpose[];
   code?: string;
   token?: string;
+  consume?: boolean;
 }): Promise<VerifiedOtp> {
   if (!input.code && !input.token) {
     throw new AppError("Enter the verification code", 400, "OTP_REQUIRED");
@@ -168,10 +176,10 @@ export async function verifyOtp(input: {
 
   let valid = false;
   if (input.token && record.tokenHash) {
-    valid = sha256(input.token) === record.tokenHash;
+    valid = safeEqualHex(sha256(input.token), record.tokenHash);
   } else if (input.code) {
     const expected = hashOtp(record.identifier, record.purpose, input.code.trim());
-    valid = expected === record.codeHash;
+    valid = safeEqualHex(expected, record.codeHash);
   }
 
   if (!valid) {
@@ -186,10 +194,12 @@ export async function verifyOtp(input: {
     );
   }
 
-  await prisma.otpCode.update({
-    where: { id: record.id },
-    data: { consumedAt: new Date() },
-  });
+  if (input.consume !== false) {
+    await prisma.otpCode.update({
+      where: { id: record.id },
+      data: { consumedAt: new Date() },
+    });
+  }
 
   return {
     id: record.id,

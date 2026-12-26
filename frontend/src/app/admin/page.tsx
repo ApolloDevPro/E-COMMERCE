@@ -25,6 +25,18 @@ type OverviewResponse = {
     totalImpressions: number;
     totalClicks: number;
   };
+  commerce?: {
+    ordersToday: number;
+    salesTodayCount: number;
+    salesTodayValue: number;
+    salesThisMonthCount: number;
+    salesThisMonthValue: number;
+    toProcessCount: number;
+    pendingPaymentsCount: number;
+    pendingReturnsCount: number;
+    pendingRefundsCount: number;
+    openTicketsCount: number;
+  };
   inventory: {
     outOfStockCount: number;
     lowStockCount: number;
@@ -102,13 +114,55 @@ export default async function AdminPage() {
   ];
 
   const perms = me.data.permissions;
+  const has = (...needed: string[]) => needed.some((p) => perms.includes(p));
+  const commerce = data?.commerce;
+  const commerceCards = commerce
+    ? [
+        {
+          label: "Orders today",
+          value: String(commerce.ordersToday),
+          hint: `${commerce.toProcessCount} awaiting fulfilment`,
+          href: has("orders:view", "orders:manage") ? "/admin/orders" : null,
+        },
+        {
+          label: "Sales today",
+          value: formatMoney(commerce.salesTodayValue),
+          hint: `${commerce.salesTodayCount} paid orders`,
+          href: has("reports:view") ? "/admin/reports" : null,
+        },
+        {
+          label: "Sales this month",
+          value: formatMoney(commerce.salesThisMonthValue),
+          hint: `${commerce.salesThisMonthCount} paid orders`,
+          href: has("reports:view") ? "/admin/reports" : null,
+        },
+        {
+          label: "Needs attention",
+          value: String(
+            commerce.toProcessCount +
+              commerce.pendingPaymentsCount +
+              commerce.pendingReturnsCount +
+              commerce.pendingRefundsCount +
+              commerce.openTicketsCount,
+          ),
+          hint: `${commerce.pendingPaymentsCount} payments · ${commerce.pendingReturnsCount} returns · ${commerce.pendingRefundsCount} refunds · ${commerce.openTicketsCount} tickets`,
+          href: null,
+        },
+      ]
+    : [];
   const quickActions = [
+    ...(has("orders:view", "orders:manage")
+      ? [{ label: "View orders", href: "/admin/orders", primary: !perms.includes("catalogue:manage") }]
+      : []),
     ...(perms.includes("catalogue:manage")
       ? [
           { label: "Add product", href: "/admin/products?new=1", primary: true },
           { label: "Add category", href: "/admin/categories?new=1", primary: false },
           { label: "Add brand", href: "/admin/brands?new=1", primary: false },
         ]
+      : []),
+    ...(perms.includes("support:manage")
+      ? [{ label: "Support inbox", href: "/admin/support", primary: false }]
       : []),
     ...(perms.includes("content:manage")
       ? [{ label: "Manage banners", href: "/admin/banners", primary: false }]
@@ -150,6 +204,35 @@ export default async function AdminPage() {
       {!overview.ok && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Could not load live metrics ({overview.message}). Restart the backend server if you just updated it.
+        </div>
+      )}
+
+      {commerceCards.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {commerceCards.map((card) => {
+            const body = (
+              <>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  {card.label}
+                </p>
+                <p className="mt-2 text-2xl font-black text-slate-900">{card.value}</p>
+                <p className="mt-1 text-xs text-slate-500">{card.hint}</p>
+              </>
+            );
+            return card.href ? (
+              <Link
+                key={card.label}
+                href={card.href}
+                className="card p-5 transition hover:border-orange-200 hover:shadow-sm"
+              >
+                {body}
+              </Link>
+            ) : (
+              <div key={card.label} className="card p-5">
+                {body}
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -341,7 +424,10 @@ export default async function AdminPage() {
               <h2 className="text-sm font-bold text-slate-900">Inventory alerts</h2>
               <p className="text-xs text-slate-500">Active variants with 5 or fewer units left</p>
             </div>
-            <Link href="/admin/products" className="text-xs font-semibold text-orange-600 hover:text-orange-700">
+            <Link
+              href={perms.includes("inventory:manage") ? "/admin/inventory" : "/admin/products"}
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700"
+            >
               Restock &rarr;
             </Link>
           </div>

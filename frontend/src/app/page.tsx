@@ -74,7 +74,7 @@ export default async function HomePage() {
       />
 
       {data.brands.length > 0 && (
-        <section className="mt-10">
+        <section className="full-bleed mt-10">
           <h2 className="mb-3 text-lg font-bold text-slate-900 sm:text-xl">Shop by brand</h2>
           <div className="flex flex-wrap gap-2">
             {data.brands.map((brand) => (
