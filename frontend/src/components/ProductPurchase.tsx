@@ -179,7 +179,7 @@ export default function ProductPurchase({
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <div className="w-28">
+        <div className="w-24 sm:w-28">
           <label htmlFor="quantity" className="label">Quantity</label>
           <input
             id="quantity"
@@ -203,7 +203,7 @@ export default function ProductPurchase({
           type="button"
           onClick={addToCart}
           disabled={outOfStock || busy}
-          className="btn-primary flex-1"
+          className="btn-primary min-w-0 flex-1"
         >
           {busy ? "Adding..." : outOfStock ? "Out of stock" : "Add to cart"}
         </button>
@@ -211,7 +211,7 @@ export default function ProductPurchase({
           type="button"
           onClick={toggleWishlist}
           disabled={wishBusy}
-          className="btn-secondary"
+          className="btn-secondary w-full sm:w-auto"
         >
           {wishBusy ? "Saving..." : wishlisted ? "Saved to wishlist" : "Add to wishlist"}
         </button>

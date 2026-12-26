@@ -211,8 +211,8 @@ export default function CheckoutClient({
     const { order, payment } = placed;
     const pendingPayment = order.payments.find((p) => p.status === "PENDING") ?? payment;
     return (
-      <div className="mx-auto max-w-3xl space-y-5">
-        <div className="card p-6">
+      <div className="mx-auto max-w-3xl space-y-4 sm:space-y-5">
+        <div className="card p-4 sm:p-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600">
             Order placed
           </p>
@@ -254,7 +254,7 @@ export default function CheckoutClient({
         </div>
 
         {pendingPayment && pendingPayment.status === "PENDING" && pendingPayment.instructions && (
-          <div className="card p-6">
+          <div className="card p-4 sm:p-6">
             <h2 className="text-lg font-bold text-slate-900">{pendingPayment.instructions.title}</h2>
             <p className="mt-1 text-sm text-slate-600">
               Reference{" "}
@@ -290,7 +290,7 @@ export default function CheckoutClient({
         )}
 
         {order.paymentMethod === "CASH_ON_DELIVERY" && (
-          <div className="card p-6">
+          <div className="card p-4 sm:p-6">
             <h2 className="text-lg font-bold text-slate-900">Cash on delivery</h2>
             <p className="mt-1 text-sm text-slate-600">
               Please have {formatMoney(order.totals.grandTotal, order.currency)} ready to pay the
@@ -335,8 +335,8 @@ export default function CheckoutClient({
   }
 
   return (
-    <form onSubmit={placeOrder} className="grid gap-8 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
+    <form onSubmit={placeOrder} className="grid gap-6 sm:gap-8 lg:grid-cols-3">
+      <div className="min-w-0 space-y-4 sm:space-y-6 lg:col-span-2">
         {(error || previewError) && (
           <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error ?? previewError}</p>
         )}
@@ -351,7 +351,7 @@ export default function CheckoutClient({
           </div>
         )}
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">1. Contact &amp; delivery details</h2>
           {!isSignedIn && (
             <p className="mt-1 text-xs text-slate-500">
@@ -489,7 +489,7 @@ export default function CheckoutClient({
           </div>
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">2. Delivery method</h2>
           <div className="mt-3 space-y-2">
             {preview.deliveryMethods.length === 0 && (
@@ -504,15 +504,15 @@ export default function CheckoutClient({
                     : "border-slate-200 hover:border-slate-300"
                 }`}
               >
-                <span className="flex items-start gap-2">
+                <span className="flex min-w-0 items-start gap-2">
                   <input
                     type="radio"
                     name="deliveryMethod"
-                    className="mt-1"
+                    className="mt-1 shrink-0"
                     checked={methodId === method.id}
                     onChange={() => chooseMethod(method.id)}
                   />
-                  <span>
+                  <span className="min-w-0">
                     <span className="block font-semibold text-slate-900">{method.name}</span>
                     {method.description && (
                       <span className="block text-xs text-slate-500">{method.description}</span>
@@ -524,7 +524,7 @@ export default function CheckoutClient({
                     </span>
                   </span>
                 </span>
-                <span className="shrink-0 font-semibold text-slate-900">
+                <span className="shrink-0 whitespace-nowrap font-semibold text-slate-900">
                   {method.fee <= 0 ? "Free" : formatMoney(method.fee, currency)}
                 </span>
               </label>
@@ -558,7 +558,7 @@ export default function CheckoutClient({
           )}
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">3. Payment method</h2>
           <div className="mt-3 space-y-2">
             {preview.paymentMethods.map((method) => (
@@ -611,7 +611,7 @@ export default function CheckoutClient({
       </div>
 
       <aside className="lg:sticky lg:top-32 lg:self-start">
-        <div className="card p-5">
+        <div className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">Order summary</h2>
           <ul className="mt-3 divide-y divide-slate-100">
             {preview.items.map((item) => (

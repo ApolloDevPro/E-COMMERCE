@@ -68,17 +68,17 @@ export default async function ProductPage({
 
   return (
     <div>
-      <nav className="mb-4 text-xs text-slate-500">
+      <nav className="mb-4 flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs text-slate-500">
         <Link href="/" className="hover:text-orange-600">Home</Link>
-        <span className="mx-1">/</span>
+        <span>/</span>
         <Link href={`/category/${product.category.slug}`} className="hover:text-orange-600">
           {product.category.name}
         </Link>
-        <span className="mx-1">/</span>
-        <span className="text-slate-700">{product.name}</span>
+        <span>/</span>
+        <span className="line-clamp-1 max-w-full text-slate-700">{product.name}</span>
       </nav>
 
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid gap-6 sm:gap-8 lg:grid-cols-2">
         <ProductGallery images={product.images} name={product.name} />
 
         <div>
@@ -110,8 +110,8 @@ export default async function ProductPage({
             <span>{availabilityText(product.availability)}</span>
           </div>
 
-          <div className="mt-4 flex items-baseline gap-3">
-            <span className="text-3xl font-black text-slate-900">
+          <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-2xl font-black text-slate-900 sm:text-3xl">
               {formatMoney(product.currentPrice, product.currency)}
             </span>
             {product.discountPrice && product.discountPrice < product.price && (
@@ -141,8 +141,8 @@ export default async function ProductPage({
         </div>
       </div>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <section className="card p-5">
+      <div className="mt-8 grid gap-4 sm:gap-6 lg:mt-10 lg:grid-cols-2">
+        <section className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">Product details</h2>
           <h3 className="mt-4 text-sm font-semibold text-slate-800">Description</h3>
           <p className="mt-1 text-sm leading-relaxed text-slate-600">{product.description}</p>
@@ -154,7 +154,7 @@ export default async function ProductPage({
           )}
         </section>
 
-        <section className="card p-5">
+        <section className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">Specifications</h2>
           {specs.length > 0 ? (
             <dl className="mt-3 divide-y divide-slate-100 text-sm">
@@ -200,9 +200,9 @@ export default async function ProductPage({
       </section>
 
       {product.related.length > 0 && (
-        <section className="mt-12">
-          <h2 className="mb-4 text-xl font-bold text-slate-900">You may also like</h2>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <section className="mt-10 sm:mt-12">
+          <h2 className="mb-3 text-lg font-bold text-slate-900 sm:mb-4 sm:text-xl">You may also like</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
             {product.related.map((related) => (
               <ProductCard key={related.id} product={related} />
             ))}

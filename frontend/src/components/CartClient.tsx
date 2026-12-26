@@ -86,10 +86,10 @@ export default function CartClient({ initial }: { initial: CartView }) {
     const options = optionsText(item);
     const keyPrefix = busy?.endsWith(item.id) ? busy : "";
     return (
-      <li key={item.id} className="flex gap-4 p-4">
+      <li key={item.id} className="flex gap-3 p-3 sm:gap-4 sm:p-4">
         <Link
           href={`/products/${item.productSlug}`}
-          className="h-24 w-24 shrink-0 overflow-hidden rounded-lg bg-slate-100"
+          className="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-slate-100 sm:h-24 sm:w-24"
         >
           {item.image ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -97,11 +97,11 @@ export default function CartClient({ initial }: { initial: CartView }) {
           ) : null}
         </Link>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+            <div className="min-w-0">
               <Link
                 href={`/products/${item.productSlug}`}
-                className="font-semibold text-slate-900 hover:text-orange-600"
+                className="break-words font-semibold text-slate-900 hover:text-orange-600"
               >
                 {item.productName}
               </Link>
@@ -214,8 +214,8 @@ export default function CartClient({ initial }: { initial: CartView }) {
   }
 
   return (
-    <div className="grid gap-8 lg:grid-cols-3">
-      <div className="space-y-6 lg:col-span-2">
+    <div className="grid gap-6 sm:gap-8 lg:grid-cols-3">
+      <div className="space-y-4 sm:space-y-6 lg:col-span-2">
         {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
         {message && (
           <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>
@@ -257,7 +257,7 @@ export default function CartClient({ initial }: { initial: CartView }) {
       </div>
 
       <aside className="lg:sticky lg:top-32 lg:self-start">
-        <div className="card p-5">
+        <div className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">Order summary</h2>
 
           {view.items.length > 0 && (

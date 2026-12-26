@@ -28,14 +28,14 @@ export default function ProductGallery({
         />
       </div>
       {images.length > 1 && (
-        <div className="mt-3 flex gap-2 overflow-x-auto">
+        <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
           {images.map((image, index) => (
             <button
               key={image.id}
               type="button"
               onClick={() => setActive(index)}
               aria-label={`Show image ${index + 1}`}
-              className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 bg-slate-100 ${
+              className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 bg-slate-100 sm:h-16 sm:w-16 ${
                 index === active ? "border-orange-600" : "border-transparent"
               }`}
             >
