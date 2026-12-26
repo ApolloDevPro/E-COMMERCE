@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminRefundsPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/refunds");
-  if (!me.data.permissions.includes("refunds:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("refunds:manage")) redirect("/admin?denied=refunds");
   const result = await serverApiSafe<RefundAdminView[]>("/api/admin/refunds");
   if (!result.ok) {
     return (

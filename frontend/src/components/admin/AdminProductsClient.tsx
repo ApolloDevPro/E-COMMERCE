@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError, apiJson } from "@/lib/api";
+import { isValidHttpUrl, parseCsvLine, uploadAdminImage } from "@/lib/admin-upload";
 import { formatMoney } from "@/lib/format";
 import type { ProductCardData, ProductListResult } from "@/lib/types";
 
@@ -130,13 +131,158 @@ export default function AdminProductsClient({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [newImageUrl, setNewImageUrl] = useState("");
   const [form, setForm] = useState<FormState>(() => emptyForm(categories[0]?.id ?? ""));
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkStatus, setBulkStatus] = useState<string>("ACTIVE");
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    createdCount: number;
+    errorCount: number;
+    errors: Array<{ row: number; name: string; message: string }>;
+  } | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
   if (prevInitial !== initial.items) {
     setPrevInitial(initial.items);
     setItems(initial.items);
+    setSelectedIds([]);
+  }
+
+  function toggleSelectAll() {
+    if (selectedIds.length === items.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(items.map((p) => p.id));
+    }
+  }
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  async function runBulk(payload: { action: "setStatus"; status: string } | { action: "setFeatured"; isFeatured: boolean }) {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    setBanner(null);
+    try {
+      const res = await apiJson<{ updatedCount: number }>("/api/admin/products/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, ids: selectedIds }),
+      });
+      setBanner({
+        kind: "ok",
+        text: `Updated ${res.updatedCount} product${res.updatedCount === 1 ? "" : "s"}.`,
+      });
+      setSelectedIds([]);
+      router.refresh();
+    } catch (err) {
+      setBanner({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Bulk update failed",
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const text = await file.text();
+    setImportText(text);
+    setImportError(null);
+    setImportResult(null);
+  }
+
+  async function handleImportSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setImportError(null);
+    setImportResult(null);
+
+    const lines = importText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lines.length < 2) {
+      setImportError("Paste or upload a CSV with a header row and at least one product row.");
+      return;
+    }
+
+    const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase());
+    const idxOf = (...names: string[]) =>
+      headers.findIndex((h) => names.includes(h));
+
+    const nameIdx = idxOf("name", "title", "product");
+    const skuIdx = idxOf("sku");
+    const priceIdx = idxOf("price");
+    const discountIdx = idxOf("discountprice", "discount_price", "discount");
+    const catIdx = idxOf("categoryslug", "category_slug", "category");
+    const brandIdx = idxOf("brandslug", "brand_slug", "brand");
+    const descIdx = idxOf("description", "desc");
+    const statusIdx = idxOf("status");
+    const featuredIdx = idxOf("featured", "isfeatured", "is_featured");
+    const stockIdx = idxOf("stock", "stockquantity", "stock_quantity");
+    const imgIdx = idxOf("imageurl", "image_url", "image");
+
+    if (nameIdx === -1 || priceIdx === -1 || catIdx === -1) {
+      setImportError("CSV header must include at least: name, price, category (slug or name).");
+      return;
+    }
+
+    const rows = lines.slice(1).map((line) => {
+      const cols = parseCsvLine(line);
+      const rawStatus = statusIdx >= 0 ? cols[statusIdx]?.toUpperCase() : "";
+      const validStatus = ["ACTIVE", "DRAFT", "INACTIVE", "ARCHIVED"].includes(rawStatus)
+        ? rawStatus
+        : "DRAFT";
+      const rawFeat = featuredIdx >= 0 ? cols[featuredIdx]?.toLowerCase() : "";
+      return {
+        name: cols[nameIdx] ?? "",
+        ...(skuIdx >= 0 && cols[skuIdx] ? { sku: cols[skuIdx] } : {}),
+        price: Number(cols[priceIdx]),
+        ...(discountIdx >= 0 && cols[discountIdx] ? { discountPrice: Number(cols[discountIdx]) } : {}),
+        categorySlug: cols[catIdx] ?? "",
+        ...(brandIdx >= 0 && cols[brandIdx] ? { brandSlug: cols[brandIdx] } : {}),
+        ...(descIdx >= 0 && cols[descIdx] ? { description: cols[descIdx] } : {}),
+        status: validStatus,
+        isFeatured: ["yes", "true", "1"].includes(rawFeat),
+        stockQuantity: stockIdx >= 0 && cols[stockIdx] ? Number(cols[stockIdx]) : 0,
+        ...(imgIdx >= 0 && cols[imgIdx] ? { imageUrl: cols[imgIdx] } : {}),
+      };
+    });
+
+    setImportBusy(true);
+    try {
+      const result = await apiJson<{
+        createdCount: number;
+        errorCount: number;
+        errors: Array<{ row: number; name: string; message: string }>;
+      }>("/api/admin/products/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rows }),
+      });
+      setImportResult(result);
+      if (result.createdCount > 0) {
+        router.refresh();
+      }
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : "CSV import failed");
+    } finally {
+      setImportBusy(false);
+    }
   }
 
   function openCreate() {
@@ -206,6 +352,11 @@ export default function AdminProductsClient({
   function addImage() {
     const url = newImageUrl.trim();
     if (!url) return;
+    if (!isValidHttpUrl(url)) {
+      setFormError("Image URL must start with http:// or https://.");
+      return;
+    }
+    setFormError(null);
     setForm((prev) => ({
       ...prev,
       imagesDirty: true,
@@ -215,6 +366,37 @@ export default function AdminProductsClient({
       ],
     }));
     setNewImageUrl("");
+  }
+
+  async function handleProductImageFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length === 0) return;
+    setUploadingImage(true);
+    setFormError(null);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of files) {
+        uploadedUrls.push(await uploadAdminImage(file, "products"));
+      }
+      setForm((prev) => {
+        const hadAny = prev.images.length > 0;
+        const added: ImageRow[] = uploadedUrls.map((url, idx) => ({
+          url,
+          alt: prev.name.trim(),
+          isPrimary: !hadAny && idx === 0,
+        }));
+        return {
+          ...prev,
+          imagesDirty: true,
+          images: [...prev.images, ...added],
+        };
+      });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not upload image");
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   function setPrimaryImage(idx: number) {
@@ -269,13 +451,46 @@ export default function AdminProductsClient({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setFormError(null);
 
+    const name = form.name.trim();
+    const sku = form.sku.trim();
+    const description = form.description.trim();
+    const price = Number(form.price);
+    const discountPrice = form.discountPrice.trim() ? Number(form.discountPrice) : null;
+    const weightGrams = form.weightGrams.trim() ? Math.floor(Number(form.weightGrams)) : null;
+
+    if (name.length < 2) {
+      setFormError("Product name must be at least 2 characters.");
+      return;
+    }
+    if (sku.length < 2) {
+      setFormError("SKU must be at least 2 characters.");
+      return;
+    }
+    if (description.length < 10) {
+      setFormError("Description must be at least 10 characters.");
+      return;
+    }
+    if (!form.categoryId) {
+      setFormError("Select a category.");
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      setFormError("Enter a valid price greater than 0.");
+      return;
+    }
+    if (discountPrice !== null && (!Number.isFinite(discountPrice) || discountPrice <= 0 || discountPrice >= price)) {
+      setFormError("Discount price must be greater than 0 and lower than the regular price.");
+      return;
+    }
+    if (weightGrams !== null && (!Number.isFinite(weightGrams) || weightGrams < 0)) {
+      setFormError("Weight must be 0 or greater.");
+      return;
+    }
+
+    setSaving(true);
     try {
-      const price = Number(form.price);
-      const discountPrice = form.discountPrice.trim() ? Number(form.discountPrice) : null;
-      const weightGrams = form.weightGrams.trim() ? Math.floor(Number(form.weightGrams)) : null;
 
       const payload: Record<string, unknown> = {
         name: form.name.trim(),
@@ -447,6 +662,17 @@ export default function AdminProductsClient({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setImportError(null);
+              setImportResult(null);
+              setImportOpen(true);
+            }}
+            className="btn-secondary"
+          >
+            Import CSV
+          </button>
           <button type="button" onClick={exportCsv} className="btn-secondary">
             Export CSV
           </button>
@@ -485,10 +711,70 @@ export default function AdminProductsClient({
         <Link href="/admin/products" className="btn-secondary">Clear</Link>
       </form>
 
+      {selectedIds.length > 0 && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 border-orange-200 bg-orange-50/70 px-4 py-2.5 text-sm">
+          <p className="font-semibold text-orange-900">
+            {selectedIds.length} selected
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Bulk status"
+              value={bulkStatus}
+              onChange={(e) => setBulkStatus(e.target.value)}
+              className="input w-32 py-1 text-xs"
+            >
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void runBulk({ action: "setStatus", status: bulkStatus })}
+              className="btn-primary px-3 py-1 text-xs"
+            >
+              Apply status
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void runBulk({ action: "setFeatured", isFeatured: true })}
+              className="btn-secondary px-3 py-1 text-xs"
+            >
+              Feature
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void runBulk({ action: "setFeatured", isFeatured: false })}
+              className="btn-secondary px-3 py-1 text-xs"
+            >
+              Unfeature
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <table className="min-w-[820px] w-full text-left text-sm">
+        <table className="min-w-[880px] w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
             <tr>
+              <th className="w-10 px-4 py-3">
+                <input
+                  type="checkbox"
+                  aria-label="Select all products"
+                  checked={items.length > 0 && selectedIds.length === items.length}
+                  onChange={toggleSelectAll}
+                  className="h-4 w-4 rounded border-slate-300 text-orange-600"
+                />
+              </th>
               <th className="px-4 py-3">Product</th>
               <th className="px-4 py-3">Category</th>
               <th className="px-4 py-3">Status</th>
@@ -501,7 +787,7 @@ export default function AdminProductsClient({
           <tbody className="divide-y divide-slate-100">
             {items.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                   No products found.
                 </td>
               </tr>
@@ -510,6 +796,15 @@ export default function AdminProductsClient({
               const isBusy = busyId === product.id;
               return (
                 <tr key={product.id} className="align-middle transition hover:bg-slate-50/70">
+                  <td className="px-4 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${product.name}`}
+                      checked={selectedIds.includes(product.id)}
+                      onChange={() => toggleSelect(product.id)}
+                      className="h-4 w-4 rounded border-slate-300 text-orange-600"
+                    />
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-slate-100">
@@ -659,7 +954,7 @@ export default function AdminProductsClient({
             {loadingDetail ? (
               <p className="py-8 text-center text-sm text-slate-500">Loading product…</p>
             ) : (
-              <form onSubmit={handleSave} className="space-y-5">
+              <form onSubmit={handleSave} noValidate className="space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="label" htmlFor="p-name">Product name *</label>
@@ -726,7 +1021,7 @@ export default function AdminProductsClient({
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
                     Images ({form.images.length})
                   </p>
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <input
                       type="url"
                       value={newImageUrl}
@@ -735,8 +1030,19 @@ export default function AdminProductsClient({
                       className="input flex-1"
                     />
                     <button type="button" onClick={addImage} className="btn-secondary shrink-0">
-                      Add image
+                      Add URL
                     </button>
+                    <label className="btn-primary shrink-0 cursor-pointer">
+                      {uploadingImage ? "Uploading…" : "Upload image"}
+                      <input
+                        type="file"
+                        multiple
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        onChange={handleProductImageFile}
+                        disabled={uploadingImage}
+                        className="sr-only"
+                      />
+                    </label>
                   </div>
                   {form.images.length > 0 && (
                     <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -850,6 +1156,84 @@ export default function AdminProductsClient({
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+      {importOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Import products from CSV</h2>
+                <p className="text-xs text-slate-500">
+                  Required columns: <code className="font-mono">name, price, category</code>. Optional: <code className="font-mono">sku, discountPrice, brand, description, status, stock, featured, imageUrl</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100"
+              >
+                &times;
+              </button>
+            </div>
+
+            {importError && (
+              <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+                {importError}
+              </div>
+            )}
+            {importResult && (
+              <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+                <p>
+                  Imported <strong>{importResult.createdCount}</strong> product
+                  {importResult.createdCount === 1 ? "" : "s"}
+                  {importResult.errorCount > 0 ? ` · ${importResult.errorCount} failed` : ""}.
+                </p>
+                {importResult.errors.length > 0 && (
+                  <ul className="mt-1.5 list-disc space-y-0.5 pl-5 text-xs text-red-700">
+                    {importResult.errors.slice(0, 10).map((err, i) => (
+                      <li key={i}>
+                        Row {err.row} ({err.name}): {err.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={handleImportSubmit} noValidate className="space-y-3">
+              <div>
+                <label className="btn-secondary inline-flex cursor-pointer text-xs">
+                  Choose CSV file
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={handleImportFile}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+              <textarea
+                rows={7}
+                value={importText}
+                onChange={(e) => setImportText(e.target.value)}
+                placeholder={"name,sku,price,category,stock,status\nWireless Mouse,WM-100,45000,electronics,25,ACTIVE"}
+                className="input font-mono text-xs"
+              />
+              <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+                <button type="button" onClick={() => setImportOpen(false)} className="btn-secondary">
+                  Close
+                </button>
+                <button type="submit" disabled={importBusy} className="btn-primary">
+                  {importBusy ? "Importing…" : "Import products"}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

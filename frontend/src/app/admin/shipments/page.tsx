@@ -15,7 +15,7 @@ export default async function AdminShipmentsPage() {
       ["deliveries:manage", "orders:view", "orders:manage"].includes(p),
     )
   ) {
-    redirect("/admin");
+    redirect("/admin?denied=shipments");
   }
 
   const [shipments, riders] = await Promise.all([

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminDeliveryPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/delivery");
-  if (!me.data.permissions.includes("deliveries:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("deliveries:manage")) redirect("/admin?denied=delivery");
 
   const [methods, zones, riders] = await Promise.all([
     serverApiSafe<DeliveryMethodAdmin[]>("/api/admin/delivery/methods"),

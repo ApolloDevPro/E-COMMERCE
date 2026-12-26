@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiJson } from "@/lib/api";
+import { isValidHttpUrl, uploadAdminImage } from "@/lib/admin-upload";
 
 export type AdminCategoryRow = {
   id: string;
@@ -46,6 +47,7 @@ export default function AdminCategoriesClient({
   const [modalOpen, setModalOpen] = useState(openNewOnLoad);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
@@ -74,17 +76,55 @@ export default function AdminCategoriesClient({
     setModalOpen(true);
   }
 
+  async function handleImageFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setFormError(null);
+    try {
+      const url = await uploadAdminImage(file, "categories");
+      setForm((prev) => ({ ...prev, imageUrl: url }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not upload image");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setFormError(null);
 
+    const name = form.name.trim();
+    const slug = form.slug.trim();
+    const imageUrl = form.imageUrl.trim();
+    const sortOrder = form.sortOrder.trim() ? Number(form.sortOrder) : 0;
+
+    if (name.length < 2) {
+      setFormError("Category name must be at least 2 characters.");
+      return;
+    }
+    if (slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      setFormError("Slug must use lowercase letters, numbers, and hyphens only.");
+      return;
+    }
+    if (imageUrl && !isValidHttpUrl(imageUrl)) {
+      setFormError("Image URL must start with http:// or https://.");
+      return;
+    }
+    if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+      setFormError("Sort order must be a whole number of 0 or greater.");
+      return;
+    }
+
+    setSaving(true);
     const payload = {
-      name: form.name.trim(),
-      ...(form.slug.trim() ? { slug: form.slug.trim() } : {}),
-      imageUrl: form.imageUrl.trim(),
+      name,
+      ...(slug ? { slug } : {}),
+      imageUrl,
       parentId: form.parentId || null,
-      sortOrder: Number(form.sortOrder) || 0,
+      sortOrder,
     };
 
     try {
@@ -241,7 +281,7 @@ export default function AdminCategoriesClient({
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} noValidate className="space-y-4">
               <div>
                 <label className="label" htmlFor="c-name">Name *</label>
                 <input
@@ -282,15 +322,33 @@ export default function AdminCategoriesClient({
                 </select>
               </div>
               <div>
-                <label className="label" htmlFor="c-img">Image URL</label>
-                <input
-                  id="c-img"
-                  type="url"
-                  value={form.imageUrl}
-                  onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
-                  className="input"
-                  placeholder="https://..."
-                />
+                <label className="label" htmlFor="c-img">Image URL or upload</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="c-img"
+                    type="url"
+                    value={form.imageUrl}
+                    onChange={(e) => setForm({ ...form, imageUrl: e.target.value })}
+                    className="input flex-1"
+                    placeholder="https://..."
+                  />
+                  <label className="btn-secondary shrink-0 cursor-pointer text-xs">
+                    {uploading ? "Uploading…" : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleImageFile}
+                      disabled={uploading}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                {form.imageUrl && (
+                  <div className="mt-2 h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={form.imageUrl} alt="Preview" className="h-full w-full object-cover" />
+                  </div>
+                )}
               </div>
               <div>
                 <label className="label" htmlFor="c-order">Sort order</label>

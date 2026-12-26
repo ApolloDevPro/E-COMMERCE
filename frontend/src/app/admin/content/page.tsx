@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminContentPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/content");
-  if (!me.data.permissions.includes("content:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("content:manage")) redirect("/admin?denied=content");
 
   const [pages, faqs] = await Promise.all([
     serverApiSafe<ContentPageRow[]>("/api/admin/pages"),

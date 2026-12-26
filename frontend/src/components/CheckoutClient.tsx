@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { apiJson, ApiError } from "@/lib/api";
+import { isValidEmail, normalizePhone } from "@/lib/auth-validation";
 import { formatDate, formatMoney } from "@/lib/format";
 import type { CheckoutPreview, OrderView, PaymentView } from "@/lib/commerce-types";
 
@@ -53,6 +54,14 @@ export default function CheckoutClient({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<
+      Record<
+        "customerName" | "phone" | "email" | "line1" | "city" | "district" | "methodId" | "paymentMethod",
+        string
+      >
+    >
+  >({});
   const [placed, setPlaced] = useState<PlacedResult | null>(null);
   const [simulating, setSimulating] = useState(false);
   const [simulateMessage, setSimulateMessage] = useState<string | null>(null);
@@ -137,33 +146,111 @@ export default function CheckoutClient({
     return preview.deliveryZones.filter((z) => z.districts.length > 0);
   }, [preview]);
 
+  function validateCheckout(
+    overrides: Partial<{
+      customerName: string;
+      phone: string;
+      email: string;
+      line1: string;
+      city: string;
+      district: string;
+      methodId: string | null;
+      paymentMethod: string;
+    }> = {},
+  ) {
+    const v = {
+      customerName: overrides.customerName ?? customerName,
+      phone: overrides.phone ?? phone,
+      email: overrides.email ?? email,
+      line1: overrides.line1 ?? line1,
+      city: overrides.city ?? city,
+      district: overrides.district ?? district,
+      methodId: overrides.methodId !== undefined ? overrides.methodId : methodId,
+      paymentMethod: overrides.paymentMethod ?? paymentMethod,
+    };
+    const errors: typeof fieldErrors = {};
+    if (v.customerName.trim().length < 2) {
+      errors.customerName = "Enter your full name (at least 2 characters).";
+    } else if (v.customerName.trim().length > 120) {
+      errors.customerName = "Full name must be at most 120 characters.";
+    }
+    const ph = v.phone.trim();
+    if (!ph || ph.length < 7 || ph.length > 30 || !normalizePhone(ph)) {
+      errors.phone = "Enter a valid phone number (e.g. 07XXXXXXXX).";
+    }
+    const em = v.email.trim();
+    if (!em || !isValidEmail(em)) {
+      errors.email = "Enter a valid email address.";
+    }
+    if (v.line1.trim().length < 3) {
+      errors.line1 = "Enter the street address (at least 3 characters).";
+    }
+    if (v.city.trim().length < 2) {
+      errors.city = "Enter the town or city.";
+    }
+    if (v.district.trim().length < 2) {
+      errors.district = "Choose or enter your district.";
+    }
+    if (!v.methodId) {
+      errors.methodId = "Choose a delivery method.";
+    }
+    if (!v.paymentMethod) {
+      errors.paymentMethod = "Choose a payment method.";
+    }
+    return errors;
+  }
+
   async function placeOrder(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError(null);
+
+    const errors = validateCheckout();
+    setFieldErrors(errors);
+    const idMap: Record<keyof typeof errors, string> = {
+      customerName: "co-name",
+      phone: "co-phone",
+      email: "co-email",
+      line1: "co-line1",
+      city: "co-city",
+      district: "co-district",
+      methodId: "co-delivery-section",
+      paymentMethod: "co-payment-section",
+    };
+    const firstKey = (Object.keys(idMap) as Array<keyof typeof errors>).find((k) => errors[k]);
+    if (firstKey) {
+      const el = document.getElementById(idMap[firstKey]);
+      el?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement) {
+        el.focus();
+      }
+      setError("Please fix the highlighted checkout details before placing your order.");
+      return;
+    }
+
+    setBusy(true);
     try {
       const result = await apiJson<PlacedResult>("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          customerName,
-          email,
-          phone,
+          customerName: customerName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
           deliveryMethodId: methodId,
           deliveryZoneId: zoneId || null,
           shippingAddress: {
-            fullName: customerName,
-            phone,
-            line1,
-            line2: line2 || null,
-            city,
-            district,
-            notes: notes || null,
+            fullName: customerName.trim(),
+            phone: phone.trim(),
+            line1: line1.trim(),
+            line2: line2.trim() || null,
+            city: city.trim(),
+            district: district.trim(),
+            notes: notes.trim() || null,
           },
           paymentMethod,
           couponCode: couponCode || null,
-          notes: notes || null,
-          deliveryInstructions: deliveryInstructions || null,
+          notes: notes.trim() || null,
+          deliveryInstructions: deliveryInstructions.trim() || null,
           idempotencyKey: idempotencyKey.current,
         }),
       });
@@ -335,7 +422,7 @@ export default function CheckoutClient({
   }
 
   return (
-    <form onSubmit={placeOrder} className="grid gap-6 sm:gap-8 lg:grid-cols-3">
+    <form onSubmit={placeOrder} noValidate className="grid gap-6 sm:gap-8 lg:grid-cols-3">
       <div className="min-w-0 space-y-4 sm:space-y-6 lg:col-span-2">
         {(error || previewError) && (
           <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error ?? previewError}</p>
@@ -366,11 +453,31 @@ export default function CheckoutClient({
               <input
                 id="co-name"
                 value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-                minLength={2}
-                className="input"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setCustomerName(value);
+                  if (fieldErrors.customerName) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      customerName: validateCheckout({ customerName: value }).customerName,
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    customerName: validateCheckout().customerName,
+                  }))
+                }
+                aria-invalid={Boolean(fieldErrors.customerName)}
+                aria-describedby={fieldErrors.customerName ? "co-name-error" : undefined}
+                className={`input ${fieldErrors.customerName ? "input-error" : ""}`}
               />
+              {fieldErrors.customerName && (
+                <p id="co-name-error" className="mt-1 text-xs text-red-600">
+                  {fieldErrors.customerName}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="co-phone" className="mb-1 block text-sm font-medium text-slate-700">
@@ -378,12 +485,34 @@ export default function CheckoutClient({
               </label>
               <input
                 id="co-phone"
+                type="tel"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                required
-                minLength={7}
-                className="input"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setPhone(value);
+                  if (fieldErrors.phone) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      phone: validateCheckout({ phone: value }).phone,
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    phone: validateCheckout().phone,
+                  }))
+                }
+                aria-invalid={Boolean(fieldErrors.phone)}
+                aria-describedby={fieldErrors.phone ? "co-phone-error" : undefined}
+                placeholder="07XXXXXXXX"
+                className={`input ${fieldErrors.phone ? "input-error" : ""}`}
               />
+              {fieldErrors.phone && (
+                <p id="co-phone-error" className="mt-1 text-xs text-red-600">
+                  {fieldErrors.phone}
+                </p>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="co-email" className="mb-1 block text-sm font-medium text-slate-700">
@@ -393,10 +522,31 @@ export default function CheckoutClient({
                 id="co-email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                className="input"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setEmail(value);
+                  if (fieldErrors.email) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      email: validateCheckout({ email: value }).email,
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    email: validateCheckout().email,
+                  }))
+                }
+                aria-invalid={Boolean(fieldErrors.email)}
+                aria-describedby={fieldErrors.email ? "co-email-error" : undefined}
+                className={`input ${fieldErrors.email ? "input-error" : ""}`}
               />
+              {fieldErrors.email && (
+                <p id="co-email-error" className="mt-1 text-xs text-red-600">
+                  {fieldErrors.email}
+                </p>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="co-line1" className="mb-1 block text-sm font-medium text-slate-700">
@@ -405,12 +555,32 @@ export default function CheckoutClient({
               <input
                 id="co-line1"
                 value={line1}
-                onChange={(e) => setLine1(e.target.value)}
-                required
-                minLength={3}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setLine1(value);
+                  if (fieldErrors.line1) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      line1: validateCheckout({ line1: value }).line1,
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    line1: validateCheckout().line1,
+                  }))
+                }
+                aria-invalid={Boolean(fieldErrors.line1)}
+                aria-describedby={fieldErrors.line1 ? "co-line1-error" : undefined}
                 placeholder="Plot / house number and street"
-                className="input"
+                className={`input ${fieldErrors.line1 ? "input-error" : ""}`}
               />
+              {fieldErrors.line1 && (
+                <p id="co-line1-error" className="mt-1 text-xs text-red-600">
+                  {fieldErrors.line1}
+                </p>
+              )}
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="co-line2" className="mb-1 block text-sm font-medium text-slate-700">
@@ -430,11 +600,31 @@ export default function CheckoutClient({
               <input
                 id="co-city"
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
-                required
-                minLength={2}
-                className="input"
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setCity(value);
+                  if (fieldErrors.city) {
+                    setFieldErrors((prev) => ({
+                      ...prev,
+                      city: validateCheckout({ city: value }).city,
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setFieldErrors((prev) => ({
+                    ...prev,
+                    city: validateCheckout().city,
+                  }))
+                }
+                aria-invalid={Boolean(fieldErrors.city)}
+                aria-describedby={fieldErrors.city ? "co-city-error" : undefined}
+                className={`input ${fieldErrors.city ? "input-error" : ""}`}
               />
+              {fieldErrors.city && (
+                <p id="co-city-error" className="mt-1 text-xs text-red-600">
+                  {fieldErrors.city}
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="co-district" className="mb-1 block text-sm font-medium text-slate-700">
@@ -445,9 +635,25 @@ export default function CheckoutClient({
                   <select
                     id="co-district"
                     value={district}
-                    onChange={(e) => chooseDistrict(e.target.value)}
-                    required
-                    className="input"
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      chooseDistrict(value);
+                      if (fieldErrors.district) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          district: validateCheckout({ district: value }).district,
+                        }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        district: validateCheckout().district,
+                      }))
+                    }
+                    aria-invalid={Boolean(fieldErrors.district)}
+                    aria-describedby={fieldErrors.district ? "co-district-error" : undefined}
+                    className={`input ${fieldErrors.district ? "input-error" : ""}`}
                   >
                     <option value="">Choose a district</option>
                     {districtsByZone.map((zone) => (
@@ -460,19 +666,46 @@ export default function CheckoutClient({
                       </optgroup>
                     ))}
                   </select>
+                  {fieldErrors.district && (
+                    <p id="co-district-error" className="mt-1 text-xs text-red-600">
+                      {fieldErrors.district}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-slate-500">
                     Not listed? Choose the closest district or select a delivery zone below.
                   </p>
                 </>
               ) : (
-                <input
-                  id="co-district"
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  required
-                  minLength={2}
-                  className="input"
-                />
+                <>
+                  <input
+                    id="co-district"
+                    value={district}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setDistrict(value);
+                      if (fieldErrors.district) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          district: validateCheckout({ district: value }).district,
+                        }));
+                      }
+                    }}
+                    onBlur={() =>
+                      setFieldErrors((prev) => ({
+                        ...prev,
+                        district: validateCheckout().district,
+                      }))
+                    }
+                    aria-invalid={Boolean(fieldErrors.district)}
+                    aria-describedby={fieldErrors.district ? "co-district-error" : undefined}
+                    className={`input ${fieldErrors.district ? "input-error" : ""}`}
+                  />
+                  {fieldErrors.district && (
+                    <p id="co-district-error" className="mt-1 text-xs text-red-600">
+                      {fieldErrors.district}
+                    </p>
+                  )}
+                </>
               )}
             </div>
             <div className="sm:col-span-2">
@@ -489,8 +722,11 @@ export default function CheckoutClient({
           </div>
         </section>
 
-        <section className="card p-4 sm:p-5">
+        <section id="co-delivery-section" className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">2. Delivery method</h2>
+          {fieldErrors.methodId && (
+            <p className="mt-1 text-xs text-red-600">{fieldErrors.methodId}</p>
+          )}
           <div className="mt-3 space-y-2">
             {preview.deliveryMethods.length === 0 && (
               <p className="text-sm text-slate-500">No delivery methods are available right now.</p>
@@ -510,7 +746,12 @@ export default function CheckoutClient({
                     name="deliveryMethod"
                     className="mt-1 shrink-0"
                     checked={methodId === method.id}
-                    onChange={() => chooseMethod(method.id)}
+                    onChange={() => {
+                      chooseMethod(method.id);
+                      if (fieldErrors.methodId) {
+                        setFieldErrors((prev) => ({ ...prev, methodId: undefined }));
+                      }
+                    }}
                   />
                   <span className="min-w-0">
                     <span className="block font-semibold text-slate-900">{method.name}</span>
@@ -558,8 +799,11 @@ export default function CheckoutClient({
           )}
         </section>
 
-        <section className="card p-4 sm:p-5">
+        <section id="co-payment-section" className="card p-4 sm:p-5">
           <h2 className="text-lg font-bold text-slate-900">3. Payment method</h2>
+          {fieldErrors.paymentMethod && (
+            <p className="mt-1 text-xs text-red-600">{fieldErrors.paymentMethod}</p>
+          )}
           <div className="mt-3 space-y-2">
             {preview.paymentMethods.map((method) => (
               <label
@@ -579,7 +823,12 @@ export default function CheckoutClient({
                   value={method.value}
                   checked={paymentMethod === method.value}
                   disabled={Boolean(method.unavailableReason)}
-                  onChange={() => setPaymentMethod(method.value)}
+                  onChange={() => {
+                    setPaymentMethod(method.value);
+                    if (fieldErrors.paymentMethod) {
+                      setFieldErrors((prev) => ({ ...prev, paymentMethod: undefined }));
+                    }
+                  }}
                 />
                 <span>
                   <span className="block font-semibold text-slate-900">{method.label}</span>

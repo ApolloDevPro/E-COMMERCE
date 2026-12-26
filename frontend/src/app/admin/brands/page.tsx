@@ -12,7 +12,7 @@ export default async function AdminBrandsPage({
 }) {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/brands");
-  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin?denied=brands");
 
   const params = await searchParams;
   let brands: AdminBrandRow[];

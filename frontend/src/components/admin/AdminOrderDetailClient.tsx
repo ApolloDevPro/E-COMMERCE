@@ -113,7 +113,14 @@ export default function AdminOrderDetailClient({
             {order.customer.email}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            Print invoice
+          </button>
           <Link href={`/admin/returns?orderId=${order.id}`} className="btn-secondary px-3 py-1.5 text-xs">
             Returns
           </Link>
@@ -128,7 +135,7 @@ export default function AdminOrderDetailClient({
 
       <div className="grid gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
-          <section className="card p-5">
+          <section className="card p-5 print:hidden">
             <h2 className="text-sm font-bold text-slate-900">Update fulfilment</h2>
             {order.allowedNextStatuses.length === 0 ? (
               <p className="mt-2 text-sm text-slate-500">
@@ -138,7 +145,7 @@ export default function AdminOrderDetailClient({
                   : ""}
               </p>
             ) : (
-              <form onSubmit={updateStatus} className="mt-3 space-y-3">
+              <form onSubmit={updateStatus} noValidate className="mt-3 space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="admin-next-status" className="mb-1 block text-xs font-semibold text-slate-600">
@@ -267,7 +274,7 @@ export default function AdminOrderDetailClient({
           {cancellationAllowed && (
             <section className="card p-5">
               <h2 className="text-sm font-bold text-slate-900">Cancel order</h2>
-              <form onSubmit={cancelOrder} className="mt-3 space-y-2">
+              <form onSubmit={cancelOrder} noValidate className="mt-3 space-y-2">
                 <input
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}

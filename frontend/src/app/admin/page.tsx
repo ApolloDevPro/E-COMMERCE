@@ -315,9 +315,15 @@ function EmptyState({ children }: { children: React.ReactNode }) {
   return <p className="px-5 py-10 text-center text-sm text-slate-500">{children}</p>;
 }
 
-export default async function AdminPage() {
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | undefined>>;
+}) {
   const me = await serverApiSafe<{ fullName: string; permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin");
+  const params = await searchParams;
+  const deniedSection = params.denied ? params.denied.replaceAll("-", " ") : null;
 
   const overview = await serverApiSafe<OverviewResponse>("/api/admin/overview");
   const data = overview.ok ? overview.data : null;
@@ -554,6 +560,20 @@ export default async function AdminPage() {
           </div>
         </div>
       </section>
+
+      {deniedSection && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          <span className="mt-0.5 text-red-500">
+            <Icon name="alert" className="h-4 w-4" />
+          </span>
+          <span>
+            You do not have permission to access the <strong className="capitalize">{deniedSection}</strong> section. Contact a Super Administrator if you need access.
+          </span>
+        </div>
+      )}
 
       {!overview.ok && (
         <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

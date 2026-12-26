@@ -378,7 +378,7 @@ export default function AdminShipmentsClient({
                 )}
               </div>
 
-              <form onSubmit={assignRider} className="space-y-2 border-t border-slate-100 pt-3">
+              <form onSubmit={assignRider} noValidate className="space-y-2 border-t border-slate-100 pt-3">
                 <label htmlFor="sh-assign" className="block text-xs font-semibold text-slate-600">
                   Assigned rider
                 </label>
@@ -410,7 +410,7 @@ export default function AdminShipmentsClient({
               </form>
 
               {!isLocked && (
-                <form onSubmit={updateStatus} className="space-y-2 border-t border-slate-100 pt-3">
+                <form onSubmit={updateStatus} noValidate className="space-y-2 border-t border-slate-100 pt-3">
                   <label htmlFor="sh-next" className="block text-xs font-semibold text-slate-600">
                     Update status
                   </label>

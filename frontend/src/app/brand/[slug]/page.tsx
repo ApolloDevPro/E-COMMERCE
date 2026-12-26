@@ -1,5 +1,5 @@
 import CatalogView from "@/components/CatalogView";
-import { serverApi } from "@/lib/server-api";
+import { serverApiPublic } from "@/lib/server-api";
 import type { BrandPublic } from "@/lib/types";
 
 export default async function BrandPage({
@@ -11,7 +11,7 @@ export default async function BrandPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const brands = await serverApi<BrandPublic[]>("/api/brands");
+  const brands = await serverApiPublic<BrandPublic[]>("/api/brands", 60, ["catalog", "brands"]);
   const brand = brands.find((b) => b.slug === slug);
 
   return (

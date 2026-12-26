@@ -24,13 +24,16 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
 
 ### Admin Dashboard (`/admin`)
 - Persistent responsive sidebar shell (sticky desktop sidebar + mobile horizontal tabs) filtered by RBAC permissions.
-- **Overview (`/admin`)**: live KPI cards (products, stock alerts, users, hero banner CTR), product status distribution bar, store taxonomy counts, top products, low/out-of-stock variant alerts, recent users, and audit log activity feed.
-- **Products (`/admin/products`)**: create/edit modal, search & status filter, inline status updates (`ACTIVE`, `DRAFT`, `INACTIVE`, `ARCHIVED`), one-click **Featured** toggle, stock updates, and deletion.
-- **Categories (`/admin/categories`)**: create/edit/delete categories with hierarchy (parent/child), images, slug, and sort order.
-- **Brands (`/admin/brands`)**: create/edit/delete brands with logo URLs and product counts.
+- **Overview (`/admin`)**: live KPI cards (products, stock alerts, users, hero banner CTR), product status distribution bar, store taxonomy counts, top products, low/out-of-stock variant alerts, recent users, audit log activity feed, access-denied banner for unauthorized routes, and header notification alerts with mark-all-read.
+- **Products (`/admin/products`)**: create/edit modal with image uploads, search & status filter, inline status updates (`ACTIVE`, `DRAFT`, `INACTIVE`, `ARCHIVED`), one-click **Featured** toggle, multi-select bulk actions, CSV import & export, stock updates, and deletion.
+- **Categories (`/admin/categories`)**: create/edit/delete categories with hierarchy (parent/child), image uploads/URLs, slug, and sort order.
+- **Brands (`/admin/brands`)**: create/edit/delete brands with logo uploads/URLs and product counts.
+- **Coupons (`/admin/coupons`)**: create/edit/delete/toggle percentage and fixed promo codes with minimums, caps, usage limits, and date windows.
+- **Reviews (`/admin/reviews`)**: moderate (`PENDING`, `APPROVED`, `REJECTED`) and delete customer product reviews with automatic rating recalculation.
 - **Hero Banners (`/admin/banners`)**: full banner management with image uploads, scheduling, themes, targeting, live previews, and analytics.
-- **Users & Roles (`/admin/users`)**: search & filter user accounts and assign RBAC roles (`roles:manage` permission required).
-- **Orders (`/admin/orders`)**: filter by status/payment/search, inspect items, totals and status history, advance fulfilment statuses, assign riders, record cash on delivery, and cancel orders.
+- **Users & Roles (`/admin/users`, `/admin/users/[id]`)**: server-side search/filter/pagination, user creation, account status/unlock/session actions, user detail view (orders, addresses, login history), and RBAC role assignment (`roles:manage` permission required).
+- **Audit Logs (`/admin/audit-logs`)**: searchable, paginated activity log with entity & date-range filters, IP addresses, metadata detail modal, and CSV export.
+- **Orders (`/admin/orders`, `/admin/orders/[id]`)**: filter by status/payment/search (including header search `?q=`), CSV export, printable invoice view, inspect items/totals/status history, advance fulfilment statuses, assign riders, record cash on delivery, and cancel orders.
 - **Payments (`/admin/payments`)**: confirm or reject manual mobile money/bank payments.
 - **Inventory (`/admin/inventory`)**: stock levels with low/out-of-stock filters, manual stock adjustments, movement ledger, suppliers and purchase orders (create/approve/receive).
 - **Delivery (`/admin/delivery`, `/admin/shipments`)**: delivery methods, zones and riders management; shipment list, rider assignment and delivery status updates with tracking events.
@@ -198,12 +201,16 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 - **Storefront content**: `/api/settings/public`, `/api/pages/:slug`, `/api/faqs`
 - **Admin (RBAC-protected)**:
   - `GET /api/admin/overview` — live KPIs (including commerce snapshot), inventory alerts, top products, recent users, audit logs
-  - `/api/admin/products`, `/api/admin/products/:id`, `/api/admin/products/:id/status`
+  - `/api/admin/products`, `/api/admin/products/:id`, `/api/admin/products/:id/status`, `/api/admin/products/bulk`, `/api/admin/products/import`
   - `/api/admin/categories`, `/api/admin/categories/:id`
   - `/api/admin/brands`, `/api/admin/brands/:id`
+  - `/api/admin/coupons`, `/api/admin/coupons/:id`
+  - `/api/admin/reviews`, `/api/admin/reviews/:id`
+  - `/api/admin/uploads` — image uploads for products, categories, brands, and banners
   - `/api/admin/banners`, `/api/admin/banners/:id`, `/api/admin/banners/upload`
-  - `/api/admin/users`, `PUT /api/admin/users/:id/roles`
-  - `/api/admin/orders`, `/api/admin/orders/:id`, `/api/admin/orders/:id/cancel`
+  - `/api/admin/users` (paginated + `POST` create), `/api/admin/users/:id`, `PUT /api/admin/users/:id/roles`, `PATCH /api/admin/users/:id/status`
+  - `/api/admin/audit-logs` (`?format=csv` for export)
+  - `/api/admin/orders` (`?format=csv` for export), `/api/admin/orders/:id`, `/api/admin/orders/:id/cancel`
   - `/api/admin/payments`, `POST /api/admin/payments/:id/verify`
   - `/api/admin/inventory`, `/api/admin/inventory/movements`, `POST /api/admin/inventory/:variantId/adjust`
   - `/api/admin/suppliers`, `/api/admin/suppliers/:id`, `/api/admin/purchase-orders`, `/api/admin/purchase-orders/:id` (`approve`, `receive`)

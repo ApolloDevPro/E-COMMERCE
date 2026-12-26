@@ -19,8 +19,8 @@ export class AppError extends Error {
   }
 }
 
-export function ok<T>(data: T, status = 200): NextResponse {
-  return NextResponse.json({ data }, { status });
+export function ok<T>(data: T, status = 200, headers?: HeadersInit): NextResponse {
+  return NextResponse.json({ data }, { status, headers });
 }
 
 export function fail(

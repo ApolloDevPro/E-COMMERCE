@@ -1,5 +1,5 @@
 import CatalogView from "@/components/CatalogView";
-import { serverApi } from "@/lib/server-api";
+import { serverApiPublic } from "@/lib/server-api";
 import type { CategoriesResult, CategoryNode } from "@/lib/types";
 
 export default async function CategoryPage({
@@ -11,7 +11,10 @@ export default async function CategoryPage({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const { tree } = await serverApi<CategoriesResult>("/api/categories");
+  const { tree } = await serverApiPublic<CategoriesResult>("/api/categories", 60, [
+    "catalog",
+    "categories",
+  ]);
 
   const find = (nodes: CategoryNode[]): CategoryNode | null => {
     for (const node of nodes) {

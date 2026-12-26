@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Prisma, ProductStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { AppError } from "@/lib/http";
+import { invalidateCatalogCache } from "@/lib/cache";
 import { slugSchema } from "@/lib/validation";
 import { randomBytes } from "node:crypto";
 
@@ -534,7 +535,7 @@ export async function createCategory(input: z.infer<typeof categorySchema>) {
     const parent = await prisma.category.findUnique({ where: { id: input.parentId } });
     if (!parent) throw new AppError("Parent category not found", 404, "CATEGORY_NOT_FOUND");
   }
-  return prisma.category.create({
+  const created = await prisma.category.create({
     data: {
       name: input.name,
       slug,
@@ -543,6 +544,8 @@ export async function createCategory(input: z.infer<typeof categorySchema>) {
       sortOrder: input.sortOrder ?? 0,
     },
   });
+  invalidateCatalogCache();
+  return created;
 }
 
 export const categoryUpdateSchema = categorySchema.partial();
@@ -572,7 +575,7 @@ export async function updateCategory(id: string, input: z.infer<typeof categoryU
     const clash = await prisma.category.findUnique({ where: { slug: input.slug } });
     if (clash) throw new AppError("A category with this slug already exists", 409, "SLUG_IN_USE");
   }
-  return prisma.category.update({
+  const updated = await prisma.category.update({
     where: { id },
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -582,6 +585,8 @@ export async function updateCategory(id: string, input: z.infer<typeof categoryU
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
     },
   });
+  invalidateCatalogCache();
+  return updated;
 }
 
 export async function deleteCategory(id: string) {
@@ -604,6 +609,7 @@ export async function deleteCategory(id: string) {
     }
     throw err;
   }
+  invalidateCatalogCache();
   return { message: "Category deleted" };
 }
 
@@ -635,9 +641,11 @@ export async function createBrand(input: z.infer<typeof brandSchema>) {
   const slug = input.slug ?? slugify(input.name);
   const existing = await prisma.brand.findUnique({ where: { slug } });
   if (existing) throw new AppError("A brand with this slug already exists", 409, "SLUG_IN_USE");
-  return prisma.brand.create({
+  const created = await prisma.brand.create({
     data: { name: input.name, slug, logoUrl: input.logoUrl || null },
   });
+  invalidateCatalogCache();
+  return created;
 }
 
 export const brandUpdateSchema = brandSchema.partial();
@@ -649,7 +657,7 @@ export async function updateBrand(id: string, input: z.infer<typeof brandUpdateS
     const clash = await prisma.brand.findUnique({ where: { slug: input.slug } });
     if (clash) throw new AppError("A brand with this slug already exists", 409, "SLUG_IN_USE");
   }
-  return prisma.brand.update({
+  const updated = await prisma.brand.update({
     where: { id },
     data: {
       ...(input.name !== undefined ? { name: input.name } : {}),
@@ -657,6 +665,8 @@ export async function updateBrand(id: string, input: z.infer<typeof brandUpdateS
       ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl || null } : {}),
     },
   });
+  invalidateCatalogCache();
+  return updated;
 }
 
 export async function deleteBrand(id: string) {
@@ -678,6 +688,7 @@ export async function deleteBrand(id: string) {
     }
     throw err;
   }
+  invalidateCatalogCache();
   return { message: "Brand deleted" };
 }
 
@@ -781,7 +792,7 @@ export async function createProduct(input: z.infer<typeof productCreateSchema>) 
   }
 
   const currentPrice = input.discountPrice ?? input.price;
-  return prisma.product.create({
+  const created = await prisma.product.create({
     data: {
       name: input.name,
       slug,
@@ -824,6 +835,8 @@ export async function createProduct(input: z.infer<typeof productCreateSchema>) 
     },
     include: { images: true, variants: true, category: true, brand: true },
   });
+  invalidateCatalogCache();
+  return created;
 }
 
 export async function updateProduct(id: string, input: z.infer<typeof productUpdateSchema>) {
@@ -951,13 +964,14 @@ export async function updateProduct(id: string, input: z.infer<typeof productUpd
       include: { images: true, videos: true, variants: true, category: true, brand: true },
     });
   });
+  invalidateCatalogCache();
   return updated;
 }
 
 export async function setProductStatus(id: string, status: ProductStatus) {
   const existing = await prisma.product.findUnique({ where: { id } });
   if (!existing) throw new AppError("Product not found", 404, "PRODUCT_NOT_FOUND");
-  return prisma.product.update({
+  const updated = await prisma.product.update({
     where: { id },
     data: {
       status,
@@ -965,6 +979,8 @@ export async function setProductStatus(id: string, status: ProductStatus) {
     },
     select: { id: true, name: true, sku: true, status: true },
   });
+  invalidateCatalogCache();
+  return updated;
 }
 
 export async function deleteProduct(id: string) {
@@ -976,6 +992,7 @@ export async function deleteProduct(id: string) {
   // Historical order records will reference products in a later milestone; when
   // they exist we archive instead of deleting so past orders never break.
   await prisma.product.delete({ where: { id } });
+  invalidateCatalogCache();
   return { message: "Product deleted" };
 }
 

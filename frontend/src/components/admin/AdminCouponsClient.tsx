@@ -107,18 +107,58 @@ export default function AdminCouponsClient({
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setFormError(null);
 
+    const code = form.code.trim().toUpperCase();
+    const value = Number(form.value);
+    const minSubtotal = form.minSubtotal.trim() ? Number(form.minSubtotal) : null;
+    const maxDiscount = form.maxDiscount.trim() ? Number(form.maxDiscount) : null;
+    const maxUses = form.maxUses.trim() ? Number(form.maxUses) : null;
+    const perUserLimit = form.perUserLimit.trim() ? Number(form.perUserLimit) : null;
+
+    if (code.length < 2 || !/^[A-Z0-9_-]+$/.test(code)) {
+      setFormError("Coupon code must be at least 2 characters using letters, numbers, hyphens, or underscores.");
+      return;
+    }
+    if (!Number.isFinite(value) || value <= 0) {
+      setFormError("Discount value must be greater than 0.");
+      return;
+    }
+    if (form.type === "PERCENT" && value > 100) {
+      setFormError("Percentage discount cannot exceed 100%.");
+      return;
+    }
+    if (minSubtotal !== null && (!Number.isFinite(minSubtotal) || minSubtotal < 0)) {
+      setFormError("Minimum subtotal must be 0 or greater.");
+      return;
+    }
+    if (maxDiscount !== null && (!Number.isFinite(maxDiscount) || maxDiscount <= 0)) {
+      setFormError("Maximum discount must be greater than 0.");
+      return;
+    }
+    if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses < 1)) {
+      setFormError("Max total uses must be a whole number of at least 1.");
+      return;
+    }
+    if (perUserLimit !== null && (!Number.isInteger(perUserLimit) || perUserLimit < 1)) {
+      setFormError("Per-user limit must be a whole number of at least 1.");
+      return;
+    }
+    if (form.startsAt && form.endsAt && form.endsAt < form.startsAt) {
+      setFormError("End date cannot be earlier than start date.");
+      return;
+    }
+
+    setSaving(true);
     const payload = {
-      code: form.code.trim().toUpperCase(),
+      code,
       description: form.description.trim() || null,
       type: form.type,
-      value: Number(form.value),
-      minSubtotal: form.minSubtotal.trim() ? Number(form.minSubtotal) : null,
-      maxDiscount: form.maxDiscount.trim() ? Number(form.maxDiscount) : null,
-      maxUses: form.maxUses.trim() ? Number(form.maxUses) : null,
-      perUserLimit: form.perUserLimit.trim() ? Number(form.perUserLimit) : null,
+      value,
+      minSubtotal,
+      maxDiscount,
+      maxUses,
+      perUserLimit,
       startsAt: form.startsAt ? new Date(`${form.startsAt}T00:00:00Z`).toISOString() : null,
       endsAt: form.endsAt ? new Date(`${form.endsAt}T23:59:59Z`).toISOString() : null,
       isActive: form.isActive,
@@ -327,7 +367,7 @@ export default function AdminCouponsClient({
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} noValidate className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="label" htmlFor="cp-code">Code *</label>

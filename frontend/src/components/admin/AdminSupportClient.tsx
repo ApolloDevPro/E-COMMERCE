@@ -379,7 +379,7 @@ export default function AdminSupportClient({
                 ))}
               </ul>
 
-              <form onSubmit={sendReply} className="space-y-2 border-t border-slate-100 pt-3">
+              <form onSubmit={sendReply} noValidate className="space-y-2 border-t border-slate-100 pt-3">
                 <label htmlFor="t-reply" className="block text-xs font-semibold text-slate-600">
                   {isInternal ? "Internal note" : "Reply to customer"}
                 </label>
@@ -421,7 +421,7 @@ export default function AdminSupportClient({
                 </button>
               </form>
 
-              <form onSubmit={updateTicketFields} className="space-y-2 border-t border-slate-100 pt-3">
+              <form onSubmit={updateTicketFields} noValidate className="space-y-2 border-t border-slate-100 pt-3">
                 <p className="text-xs font-semibold text-slate-600">Ticket settings</p>
                 <div className="grid gap-2 sm:grid-cols-3">
                   <select

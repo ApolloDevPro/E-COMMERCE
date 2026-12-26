@@ -26,6 +26,14 @@ type NotificationItem = {
   href: string;
 };
 
+type AdminEventNotification = {
+  id: string;
+  title: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+};
+
 type SearchScope = "products" | "orders";
 
 const iconButton =
@@ -53,6 +61,8 @@ export default function AdminHeader({
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewLite | null>(null);
+  const [events, setEvents] = useState<AdminEventNotification[]>([]);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const has = (...needed: string[]) => needed.some((p) => permissions.includes(p));
   const canProducts = permissions.includes("catalogue:manage");
@@ -77,10 +87,30 @@ export default function AdminHeader({
         if (!cancelled) setOverview(data);
       })
       .catch(() => {});
+    apiJson<AdminEventNotification[] | { items?: AdminEventNotification[] }>("/api/notifications?take=6")
+      .then((data) => {
+        if (cancelled) return;
+        const list = Array.isArray(data) ? data : (data.items ?? []);
+        setEvents(list);
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, [pathname]);
+
+  async function markAllEventsRead() {
+    setMarkingAll(true);
+    try {
+      await apiFetch("/api/notifications/read-all", { method: "POST" });
+      const now = new Date().toISOString();
+      setEvents((prev) => prev.map((ev) => ({ ...ev, readAt: ev.readAt ?? now })));
+    } catch {
+      // ignore
+    } finally {
+      setMarkingAll(false);
+    }
+  }
 
   const activeItem =
     items.find((item) =>
@@ -142,6 +172,7 @@ export default function AdminHeader({
     });
   }
   const notifTotal = notifications.reduce((sum, item) => sum + item.count, 0);
+  const unreadEvents = events.filter((e) => !e.readAt).length;
 
   const dateLabel = new Intl.DateTimeFormat("en-UG", {
     weekday: "short",
@@ -362,6 +393,40 @@ export default function AdminHeader({
                       ))}
                     </div>
                   )}
+                  <div className="border-t border-slate-100 px-4 py-2.5">
+                    <div className="mb-2 flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Recent alerts{unreadEvents > 0 ? ` (${unreadEvents})` : ""}
+                      </p>
+                      {unreadEvents > 0 && (
+                        <button
+                          type="button"
+                          disabled={markingAll}
+                          onClick={markAllEventsRead}
+                          className="text-[11px] font-semibold text-orange-600 hover:text-orange-700 disabled:opacity-50"
+                        >
+                          {markingAll ? "Marking…" : "Mark all read"}
+                        </button>
+                      )}
+                    </div>
+                    {events.length === 0 ? (
+                      <p className="py-2 text-xs text-slate-400">No recent alerts.</p>
+                    ) : (
+                      <ul className="max-h-44 space-y-1.5 overflow-y-auto">
+                        {events.map((ev) => (
+                          <li
+                            key={ev.id}
+                            className={`rounded-lg px-2.5 py-1.5 text-xs ${
+                              ev.readAt ? "bg-slate-50 text-slate-500" : "bg-orange-50/70 text-slate-800"
+                            }`}
+                          >
+                            <p className="font-semibold line-clamp-1">{ev.title}</p>
+                            <p className="text-[11px] opacity-80 line-clamp-2">{ev.body}</p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                   <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5">
                     <Link
                       href="/admin"

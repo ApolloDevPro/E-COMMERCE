@@ -12,7 +12,7 @@ export default async function AdminCategoriesPage({
 }) {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/categories");
-  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin?denied=categories");
 
   const params = await searchParams;
   let categories: AdminCategoryRow[];

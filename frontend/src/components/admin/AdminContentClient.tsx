@@ -95,9 +95,24 @@ export default function AdminContentClient({
 
   function savePage(event: FormEvent) {
     event.preventDefault();
+    const slug = pageForm.slug.trim().toLowerCase();
+    const title = pageForm.title.trim();
+    const body = pageForm.body.trim();
+    if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      setError("Page slug must use lowercase letters, numbers, and hyphens only.");
+      return;
+    }
+    if (title.length < 2) {
+      setError("Page title must be at least 2 characters.");
+      return;
+    }
+    if (body.length < 10) {
+      setError("Page body must be at least 10 characters.");
+      return;
+    }
     const payload = {
-      slug: pageForm.slug.trim().toLowerCase(),
-      title: pageForm.title.trim(),
+      slug,
+      title,
       body: pageForm.body,
       metaTitle: pageForm.metaTitle.trim() || null,
       metaDescription: pageForm.metaDescription.trim() || null,
@@ -130,11 +145,26 @@ export default function AdminContentClient({
 
   function saveFaq(event: FormEvent) {
     event.preventDefault();
+    const question = faqForm.question.trim();
+    const answer = faqForm.answer.trim();
+    const sortOrder = Number(faqForm.sortOrder || 0);
+    if (question.length < 5) {
+      setError("FAQ question must be at least 5 characters.");
+      return;
+    }
+    if (answer.length < 5) {
+      setError("FAQ answer must be at least 5 characters.");
+      return;
+    }
+    if (!Number.isInteger(sortOrder) || sortOrder < 0) {
+      setError("Sort order must be a whole number of 0 or greater.");
+      return;
+    }
     const payload = {
-      question: faqForm.question.trim(),
-      answer: faqForm.answer.trim(),
+      question,
+      answer,
       category: faqForm.category.trim() || null,
-      sortOrder: Number(faqForm.sortOrder || 0),
+      sortOrder,
       isActive: faqForm.isActive,
     };
     const id = editingFaqId;
@@ -203,7 +233,7 @@ export default function AdminContentClient({
 
       {tab === "pages" && (
         <div className="grid gap-4 lg:grid-cols-5">
-          <form onSubmit={savePage} className="card space-y-3 p-4 lg:col-span-3">
+          <form onSubmit={savePage} noValidate className="card space-y-3 p-4 lg:col-span-3">
             <h2 className="text-sm font-bold text-slate-900">
               {editingPageId ? "Edit page" : "New page"}
             </h2>
@@ -365,7 +395,7 @@ export default function AdminContentClient({
 
       {tab === "faqs" && (
         <div className="grid gap-4 lg:grid-cols-5">
-          <form onSubmit={saveFaq} className="card space-y-3 p-4 lg:col-span-2">
+          <form onSubmit={saveFaq} noValidate className="card space-y-3 p-4 lg:col-span-2">
             <h2 className="text-sm font-bold text-slate-900">
               {editingFaqId ? "Edit FAQ" : "New FAQ"}
             </h2>

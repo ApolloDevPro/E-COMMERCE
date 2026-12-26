@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { apiJson, ApiError } from "@/lib/api";
+import { normalizePhone } from "@/lib/auth-validation";
 import { formatMoney } from "@/lib/format";
 import type {
   DeliveryMethodAdmin,
@@ -112,15 +113,36 @@ export default function AdminDeliveryClient({
 
   function saveMethod(event: FormEvent) {
     event.preventDefault();
+    const code = methodForm.code.trim();
+    const name = methodForm.name.trim();
+    const baseFee = Number(methodForm.baseFee || 0);
+    const minDays = Number(methodForm.estimatedMinDays || 0);
+    const maxDays = Number(methodForm.estimatedMaxDays || 0);
+    if (code.length < 2) {
+      setError("Enter a delivery method code (at least 2 characters).");
+      return;
+    }
+    if (name.length < 2) {
+      setError("Enter a delivery method name (at least 2 characters).");
+      return;
+    }
+    if (!Number.isFinite(baseFee) || baseFee < 0) {
+      setError("Base fee must be 0 or greater.");
+      return;
+    }
+    if (!Number.isInteger(minDays) || minDays < 0 || !Number.isInteger(maxDays) || maxDays < minDays) {
+      setError("Estimated max days must be a whole number greater than or equal to min days.");
+      return;
+    }
     const payload = {
-      code: methodForm.code.trim(),
-      name: methodForm.name.trim(),
+      code,
+      name,
       description: methodForm.description.trim() || null,
-      baseFee: Number(methodForm.baseFee || 0),
+      baseFee,
       perKgFee: methodForm.perKgFee.trim() ? Number(methodForm.perKgFee) : null,
       freeThreshold: methodForm.freeThreshold.trim() ? Number(methodForm.freeThreshold) : null,
-      estimatedMinDays: Number(methodForm.estimatedMinDays || 0),
-      estimatedMaxDays: Number(methodForm.estimatedMaxDays || 0),
+      estimatedMinDays: minDays,
+      estimatedMaxDays: maxDays,
       sortOrder: Number(methodForm.sortOrder || 0),
       isActive: methodForm.isActive,
     };
@@ -157,6 +179,10 @@ export default function AdminDeliveryClient({
 
   function saveZone(event: FormEvent) {
     event.preventDefault();
+    if (zoneForm.name.trim().length < 2) {
+      setError("Enter a delivery zone name (at least 2 characters).");
+      return;
+    }
     const districts = zoneForm.districts
       .split(",")
       .map((d) => d.trim())
@@ -201,9 +227,19 @@ export default function AdminDeliveryClient({
 
   function saveRider(event: FormEvent) {
     event.preventDefault();
+    const fullName = riderForm.fullName.trim();
+    const phone = riderForm.phone.trim();
+    if (fullName.length < 2) {
+      setError("Enter the rider's full name (at least 2 characters).");
+      return;
+    }
+    if (!phone || phone.length < 7 || !normalizePhone(phone)) {
+      setError("Enter a valid rider phone number (e.g. 07XXXXXXXX).");
+      return;
+    }
     const payload = {
-      fullName: riderForm.fullName.trim(),
-      phone: riderForm.phone.trim(),
+      fullName,
+      phone,
       vehicleType: riderForm.vehicleType.trim() || null,
       vehiclePlate: riderForm.vehiclePlate.trim() || null,
       zone: riderForm.zone.trim() || null,
@@ -268,7 +304,7 @@ export default function AdminDeliveryClient({
 
       {tab === "methods" && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <form onSubmit={saveMethod} className="card space-y-3 p-4">
+          <form onSubmit={saveMethod} noValidate className="card space-y-3 p-4">
             <h2 className="text-sm font-bold text-slate-900">
               {editingMethodId ? "Edit method" : "Add delivery method"}
             </h2>
@@ -509,7 +545,7 @@ export default function AdminDeliveryClient({
 
       {tab === "zones" && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <form onSubmit={saveZone} className="card space-y-3 p-4">
+          <form onSubmit={saveZone} noValidate className="card space-y-3 p-4">
             <h2 className="text-sm font-bold text-slate-900">
               {editingZoneId ? "Edit zone" : "Add delivery zone"}
             </h2>
@@ -649,7 +685,7 @@ export default function AdminDeliveryClient({
 
       {tab === "riders" && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <form onSubmit={saveRider} className="card space-y-3 p-4">
+          <form onSubmit={saveRider} noValidate className="card space-y-3 p-4">
             <h2 className="text-sm font-bold text-slate-900">
               {editingRiderId ? "Edit rider" : "Add rider"}
             </h2>

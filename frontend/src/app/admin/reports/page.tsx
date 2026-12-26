@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminReportsPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/reports");
-  if (!me.data.permissions.includes("reports:view")) redirect("/admin");
+  if (!me.data.permissions.includes("reports:view")) redirect("/admin?denied=reports");
 
   const result = await serverApiSafe<ReportData>("/api/admin/reports");
   if (!result.ok) {

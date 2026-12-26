@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
 import "./globals.css";
-import { serverApiSafe } from "@/lib/server-api";
+import {
+  GUEST_CART_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  serverApiSafe,
+} from "@/lib/server-api";
 import type { CartView } from "@/lib/types";
 import HeaderUser from "@/components/HeaderUser";
 import SearchBox from "@/components/SearchBox";
@@ -19,18 +24,25 @@ export const metadata: Metadata = {
 type HeaderProfile = {
   fullName: string;
   status: string;
-  permissions: string[];
 };
 
 type HeaderWishlist = { itemCount: number };
 
 async function getHeaderData() {
   try {
+    const store = await cookies();
+    const hasSession = Boolean(store.get(SESSION_COOKIE_NAME)?.value);
+    const hasGuestCart = Boolean(store.get(GUEST_CART_COOKIE_NAME)?.value);
+    // First-time visitors carry neither cookie: skip the personalised API calls
+    // instead of paying for guaranteed-empty responses on every page view.
+    if (!hasSession && !hasGuestCart) {
+      return { user: null, cartCount: 0, wishlistCount: 0 };
+    }
     const [me, cart] = await Promise.all([
-      serverApiSafe<HeaderProfile>("/api/me"),
+      hasSession ? serverApiSafe<HeaderProfile>("/api/me") : Promise.resolve(null),
       serverApiSafe<CartView>("/api/cart"),
     ]);
-    const user = me.ok ? me.data : null;
+    const user = me?.ok ? me.data : null;
     const cartCount = cart.ok ? cart.data.summary.itemCount : 0;
     let wishlistCount = 0;
     if (user && user.status === "ACTIVE") {
@@ -39,18 +51,13 @@ async function getHeaderData() {
         wishlistCount = wishlists.data.reduce((sum, w) => sum + w.itemCount, 0);
       }
     }
-    const permissions = user?.permissions ?? [];
-    const isStaff = Boolean(
-      permissions.includes("catalogue:manage") || permissions.includes("users:manage"),
-    );
     return {
       user,
-      isStaff,
       cartCount,
       wishlistCount,
     };
   } catch {
-    return { user: null, isStaff: false, cartCount: 0, wishlistCount: 0 };
+    return { user: null, cartCount: 0, wishlistCount: 0 };
   }
 }
 
@@ -69,7 +76,7 @@ export default async function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, isStaff, cartCount, wishlistCount } = await getHeaderData();
+  const { user, cartCount, wishlistCount } = await getHeaderData();
   const displayName = user ? (user.status === "ACTIVE" ? user.fullName : null) : null;
 
   return (
@@ -90,7 +97,7 @@ export default async function RootLayout({
             <SearchBox />
 
             <div className="ml-auto flex items-center gap-4">
-              <HeaderUser name={displayName} isStaff={isStaff} />
+              <HeaderUser name={displayName} />
               <Link
                 href="/wishlist"
                 aria-label="Wishlist"

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { apiJson } from "@/lib/api";
+import { isValidHttpUrl, uploadAdminImage } from "@/lib/admin-upload";
 
 export type AdminBrandRow = {
   id: string;
@@ -36,6 +37,7 @@ export default function AdminBrandsClient({
   const [modalOpen, setModalOpen] = useState(openNewOnLoad);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
@@ -58,15 +60,48 @@ export default function AdminBrandsClient({
     setModalOpen(true);
   }
 
+  async function handleLogoFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setUploading(true);
+    setFormError(null);
+    try {
+      const url = await uploadAdminImage(file, "brands");
+      setForm((prev) => ({ ...prev, logoUrl: url }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not upload logo");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setFormError(null);
 
+    const name = form.name.trim();
+    const slug = form.slug.trim();
+    const logoUrl = form.logoUrl.trim();
+
+    if (name.length < 2) {
+      setFormError("Brand name must be at least 2 characters.");
+      return;
+    }
+    if (slug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
+      setFormError("Slug must use lowercase letters, numbers, and hyphens only.");
+      return;
+    }
+    if (logoUrl && !isValidHttpUrl(logoUrl)) {
+      setFormError("Logo URL must start with http:// or https://.");
+      return;
+    }
+
+    setSaving(true);
     const payload = {
-      name: form.name.trim(),
-      ...(form.slug.trim() ? { slug: form.slug.trim() } : {}),
-      logoUrl: form.logoUrl.trim(),
+      name,
+      ...(slug ? { slug } : {}),
+      logoUrl,
     };
 
     try {
@@ -216,7 +251,7 @@ export default function AdminBrandsClient({
               </div>
             )}
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} noValidate className="space-y-4">
               <div>
                 <label className="label" htmlFor="b-name">Name *</label>
                 <input
@@ -239,15 +274,33 @@ export default function AdminBrandsClient({
                 />
               </div>
               <div>
-                <label className="label" htmlFor="b-logo">Logo URL</label>
-                <input
-                  id="b-logo"
-                  type="url"
-                  value={form.logoUrl}
-                  onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
-                  className="input"
-                  placeholder="https://..."
-                />
+                <label className="label" htmlFor="b-logo">Logo URL or upload</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="b-logo"
+                    type="url"
+                    value={form.logoUrl}
+                    onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                    className="input flex-1"
+                    placeholder="https://..."
+                  />
+                  <label className="btn-secondary shrink-0 cursor-pointer text-xs">
+                    {uploading ? "Uploading…" : "Upload"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      onChange={handleLogoFile}
+                      disabled={uploading}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+                {form.logoUrl && (
+                  <div className="mt-2 h-14 w-14 overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={form.logoUrl} alt="Logo preview" className="h-full w-full object-contain" />
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                 <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">

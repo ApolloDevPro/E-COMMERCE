@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { apiJson, ApiError } from "@/lib/api";
+import { isValidHttpUrl } from "@/lib/admin-upload";
+import { isValidEmail, normalizePhone } from "@/lib/auth-validation";
 import type { PaymentMethodValue } from "@/lib/commerce-types";
 
 export type StoreSettings = {
@@ -49,26 +51,73 @@ export default function AdminSettingsClient({ initial }: { initial: StoreSetting
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    setSaving(true);
     setError(null);
     setMessage(null);
+
+    const siteName = form.siteName.trim();
+    const logoUrl = form.logoUrl?.trim() || "";
+    const contactEmail = form.contactEmail.trim();
+    const contactPhone = form.contactPhone.trim();
+    const currency = form.currency.trim().toUpperCase();
+    const taxRateBps = Number(form.taxRateBps);
+    const returnWindowDays = Number(form.returnWindowDays);
+    const codMaxAmount = form.codMaxAmount === null ? null : Number(form.codMaxAmount);
+
+    if (siteName.length < 2) {
+      setError("Site name must be at least 2 characters.");
+      return;
+    }
+    if (logoUrl && !isValidHttpUrl(logoUrl)) {
+      setError("Logo URL must start with http:// or https://.");
+      return;
+    }
+    if (contactEmail && !isValidEmail(contactEmail)) {
+      setError("Enter a valid contact email address.");
+      return;
+    }
+    if (contactPhone && (contactPhone.length < 7 || !normalizePhone(contactPhone))) {
+      setError("Enter a valid contact phone number.");
+      return;
+    }
+    if (!/^[A-Z]{3}$/.test(currency)) {
+      setError("Currency must be a 3-letter ISO code (e.g. UGX).");
+      return;
+    }
+    if (!Number.isFinite(taxRateBps) || taxRateBps < 0 || taxRateBps > 10000) {
+      setError("Tax rate must be between 0 and 10,000 basis points.");
+      return;
+    }
+    if (!Number.isInteger(returnWindowDays) || returnWindowDays < 0 || returnWindowDays > 365) {
+      setError("Return window must be between 0 and 365 days.");
+      return;
+    }
+    if (codMaxAmount !== null && (!Number.isFinite(codMaxAmount) || codMaxAmount < 0)) {
+      setError("Cash on delivery limit must be 0 or greater.");
+      return;
+    }
+    if (form.paymentMethodsEnabled.length === 0) {
+      setError("Enable at least one payment method.");
+      return;
+    }
+
+    setSaving(true);
     try {
       const updated = await apiJson<StoreSettings>("/api/admin/settings", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          siteName: form.siteName.trim(),
-          logoUrl: form.logoUrl?.trim() || null,
+          siteName,
+          logoUrl: logoUrl || null,
           description: form.description.trim(),
-          contactEmail: form.contactEmail.trim(),
-          contactPhone: form.contactPhone.trim(),
+          contactEmail,
+          contactPhone,
           contactAddress: form.contactAddress.trim(),
           operatingStatus: form.operatingStatus,
-          currency: form.currency.trim().toUpperCase(),
-          taxRateBps: Number(form.taxRateBps),
+          currency,
+          taxRateBps,
           guestCheckoutEnabled: form.guestCheckoutEnabled,
-          returnWindowDays: Number(form.returnWindowDays),
-          codMaxAmount: form.codMaxAmount === null ? null : Number(form.codMaxAmount),
+          returnWindowDays,
+          codMaxAmount,
           paymentMethodsEnabled: form.paymentMethodsEnabled,
         }),
       });
@@ -94,7 +143,7 @@ export default function AdminSettingsClient({ initial }: { initial: StoreSetting
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       {message && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
 
-      <form onSubmit={save} className="space-y-4">
+      <form onSubmit={save} noValidate className="space-y-4">
         <section className="card space-y-3 p-5">
           <h2 className="text-sm font-bold text-slate-900">Store profile</h2>
           <div className="grid gap-3 sm:grid-cols-2">

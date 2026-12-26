@@ -1,7 +1,7 @@
 import Link from "next/link";
 import CatalogFilters from "@/components/CatalogFilters";
 import ProductCard from "@/components/ProductCard";
-import { ServerApiError, serverApi } from "@/lib/server-api";
+import { ServerApiError, serverApiPublic } from "@/lib/server-api";
 import type {
   BrandPublic,
   CategoriesResult,
@@ -74,9 +74,12 @@ export default async function CatalogView({
   const load = async (query: Record<string, string>) => {
     const qs = new URLSearchParams(query).toString();
     return Promise.all([
-      serverApi<ProductListResult>(`/api/products${qs ? `?${qs}` : ""}`),
-      serverApi<CategoriesResult>("/api/categories"),
-      serverApi<BrandPublic[]>("/api/brands"),
+      serverApiPublic<ProductListResult>(`/api/products${qs ? `?${qs}` : ""}`, 30, [
+        "catalog",
+        "products",
+      ]),
+      serverApiPublic<CategoriesResult>("/api/categories", 60, ["catalog", "categories"]),
+      serverApiPublic<BrandPublic[]>("/api/brands", 60, ["catalog", "brands"]),
     ]);
   };
 

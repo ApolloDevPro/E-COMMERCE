@@ -1,6 +1,13 @@
 ﻿"use client";
 
 import { API_URL, apiFetch } from "@/lib/api";
+import PasswordInput from "@/components/PasswordInput";
+import {
+  isValidEmail,
+  normalizePhone,
+  validatePasswordStrength,
+  validateTwoFactorCode,
+} from "@/lib/auth-validation";
 
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
@@ -118,13 +125,34 @@ function ProfileSection({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError(null);
     setMessage(null);
+    const trimmedName = fullName.trim();
+    if (trimmedName.length < 2) {
+      setError("Enter your full name (at least 2 characters).");
+      return;
+    }
+    if (trimmedName.length > 120) {
+      setError("Full name must be at most 120 characters.");
+      return;
+    }
+    if (dateOfBirth) {
+      const dob = new Date(dateOfBirth);
+      if (Number.isNaN(dob.getTime()) || dob > new Date()) {
+        setError("Enter a valid date of birth that is not in the future.");
+        return;
+      }
+    }
+    const trimmedAvatar = avatarUrl.trim();
+    if (trimmedAvatar && !/^https?:\/\/\S+$/i.test(trimmedAvatar)) {
+      setError("Avatar URL must start with http:// or https://.");
+      return;
+    }
+    setBusy(true);
     const result = await api("/api/me", "PATCH", {
-      fullName,
+      fullName: trimmedName,
       dateOfBirth,
-      avatarUrl,
+      avatarUrl: trimmedAvatar,
     });
     setBusy(false);
     if (!result.ok) {
@@ -138,7 +166,7 @@ function ProfileSection({
   return (
     <section className="card p-5">
       <h2 className="text-lg font-bold text-slate-900">Personal information</h2>
-      <form onSubmit={submit} className="mt-4 space-y-4">
+      <form onSubmit={submit} noValidate className="mt-4 space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="acc-fullName" className="label">Full name</label>
@@ -343,14 +371,45 @@ function AddressSection({
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError(null);
     setMessage(null);
+    if (form.recipientName.trim().length < 2) {
+      setError("Enter the recipient's full name (at least 2 characters).");
+      return;
+    }
+    const ph = form.phone.trim();
+    if (!ph || ph.length < 7 || ph.length > 24 || !normalizePhone(ph)) {
+      setError("Enter a valid phone number (e.g. 07XXXXXXXX).");
+      return;
+    }
+    if (form.district.trim().length < 2) {
+      setError("Enter the district.");
+      return;
+    }
+    if (form.city.trim().length < 2) {
+      setError("Enter the town or city.");
+      return;
+    }
+    if (form.area.trim().length < 2) {
+      setError("Enter the area or neighbourhood.");
+      return;
+    }
+    if (form.streetLine.trim().length < 3) {
+      setError("Enter the street address.");
+      return;
+    }
+    setBusy(true);
     const payload = {
       ...form,
-      label: form.label || null,
-      landmark: form.landmark || null,
-      deliveryInstructions: form.deliveryInstructions || null,
+      recipientName: form.recipientName.trim(),
+      phone: ph,
+      district: form.district.trim(),
+      city: form.city.trim(),
+      area: form.area.trim(),
+      streetLine: form.streetLine.trim(),
+      label: form.label.trim() || null,
+      landmark: form.landmark.trim() || null,
+      deliveryInstructions: form.deliveryInstructions.trim() || null,
     };
     const result =
       mode === "edit" && editingId
@@ -396,7 +455,7 @@ function AddressSection({
         <h2 className="text-lg font-bold text-slate-900">
           {mode === "edit" ? "Edit address" : "Add a new address"}
         </h2>
-        <form onSubmit={save} className="mt-4 space-y-4">
+        <form onSubmit={save} noValidate className="mt-4 space-y-4">
           <AddressFields form={form} onChange={setForm} idPrefix="addr" />
           <Notice error={error} message={message} />
           <div className="flex gap-2">
@@ -549,9 +608,26 @@ function SecuritySection({
 
   async function submitPassword(event: FormEvent) {
     event.preventDefault();
-    setPasswordBusy(true);
     setPasswordError(null);
     setPasswordMessage(null);
+    if (!currentPassword) {
+      setPasswordError("Enter your current password.");
+      return;
+    }
+    const problems = validatePasswordStrength(newPassword, {
+      email: profile.email,
+      phone: profile.phone,
+      fullName: profile.fullName,
+    });
+    if (problems.length > 0) {
+      setPasswordError(problems[0]);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError("New passwords do not match.");
+      return;
+    }
+    setPasswordBusy(true);
     const result = await api("/api/me/password", "POST", {
       currentPassword,
       newPassword,
@@ -575,9 +651,13 @@ function SecuritySection({
 
   async function toggleTwoFactor(event: FormEvent) {
     event.preventDefault();
-    setTwoFactorBusy(true);
     setTwoFactorError(null);
     setTwoFactorMessage(null);
+    if (!twoFactorPassword) {
+      setTwoFactorError("Enter your password to confirm this change.");
+      return;
+    }
+    setTwoFactorBusy(true);
     const result = await api("/api/me/two-factor", "POST", {
       enabled: !profile.twoFactorEnabled,
       password: twoFactorPassword,
@@ -599,14 +679,32 @@ function SecuritySection({
 
   async function submitContact(event: FormEvent) {
     event.preventDefault();
-    setContactBusy(true);
     setContactError(null);
     setContactMessage(null);
     setContactResult([]);
+    const em = newEmail.trim();
+    const ph = newPhone.trim();
+    if (!em && !ph) {
+      setContactError("Enter a new email address or phone number.");
+      return;
+    }
+    if (em && !isValidEmail(em)) {
+      setContactError("Enter a valid email address.");
+      return;
+    }
+    if (ph && (ph.length < 7 || ph.length > 24 || !normalizePhone(ph))) {
+      setContactError("Enter a valid phone number (e.g. 07XXXXXXXX).");
+      return;
+    }
+    if (!contactPassword) {
+      setContactError("Enter your current password to confirm this change.");
+      return;
+    }
+    setContactBusy(true);
     const result = await api("/api/me/contact", "POST", {
       password: contactPassword,
-      newEmail,
-      newPhone,
+      newEmail: em,
+      newPhone: ph,
     });
     setContactBusy(false);
     if (!result.ok) {
@@ -620,8 +718,13 @@ function SecuritySection({
 
   async function verifyContactChange(event: FormEvent) {
     event.preventDefault();
-    setVerifyBusy(true);
     setContactError(null);
+    const codeErr = validateTwoFactorCode(verifyCode);
+    if (codeErr) {
+      setContactError(codeErr);
+      return;
+    }
+    setVerifyBusy(true);
     const entry = contactResult[0];
     if (!entry) {
       setVerifyBusy(false);
@@ -629,7 +732,7 @@ function SecuritySection({
     }
     const result = await api("/api/auth/verify", "POST", {
       identifier: entry.identifier,
-      code: verifyCode,
+      code: verifyCode.trim(),
     });
     setVerifyBusy(false);
     if (!result.ok) {
@@ -671,18 +774,18 @@ function SecuritySection({
     <div className="space-y-6">
       <section className="card p-5">
         <h2 className="text-lg font-bold text-slate-900">Change password</h2>
-        <form onSubmit={submitPassword} className="mt-4 grid gap-4 sm:grid-cols-3">
+        <form onSubmit={submitPassword} noValidate className="mt-4 grid gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor="cur-pass" className="label">Current password</label>
-            <input id="cur-pass" type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required className="input" />
+            <PasswordInput id="cur-pass" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required className="input" />
           </div>
           <div>
             <label htmlFor="new-pass" className="label">New password</label>
-            <input id="new-pass" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className="input" />
+            <PasswordInput id="new-pass" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className="input" />
           </div>
           <div>
             <label htmlFor="conf-pass" className="label">Confirm new password</label>
-            <input id="conf-pass" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="input" />
+            <PasswordInput id="conf-pass" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="input" />
           </div>
           <div className="sm:col-span-3">
             <Notice error={passwordError} message={passwordMessage} />
@@ -702,10 +805,10 @@ function SecuritySection({
           </span>
           . When enabled, signing in requires a one-time code sent to your verified email or phone.
         </p>
-        <form onSubmit={toggleTwoFactor} className="mt-3 flex flex-wrap items-end gap-3">
+        <form onSubmit={toggleTwoFactor} noValidate className="mt-3 flex flex-wrap items-end gap-3">
           <div className="w-full max-w-xs">
             <label htmlFor="2fa-pass" className="label">Confirm with your password</label>
-            <input id="2fa-pass" type="password" autoComplete="current-password" value={twoFactorPassword} onChange={(e) => setTwoFactorPassword(e.target.value)} required className="input" />
+            <PasswordInput id="2fa-pass" autoComplete="current-password" value={twoFactorPassword} onChange={(e) => setTwoFactorPassword(e.target.value)} required className="input" />
           </div>
           <button type="submit" disabled={twoFactorBusy} className={profile.twoFactorEnabled ? "btn-secondary" : "btn-primary"}>
             {twoFactorBusy ? "Please wait..." : profile.twoFactorEnabled ? "Disable two-factor" : "Enable two-factor"}
@@ -724,7 +827,7 @@ function SecuritySection({
           {profile.pendingPhone && <span className="block text-amber-700">Pending phone: {profile.pendingPhone}</span>}
         </p>
         {contactResult.length === 0 ? (
-          <form onSubmit={submitContact} className="mt-3 space-y-4">
+          <form onSubmit={submitContact} noValidate className="mt-3 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="new-email" className="label">New email (optional)</label>
@@ -737,7 +840,7 @@ function SecuritySection({
             </div>
             <div className="max-w-xs">
               <label htmlFor="contact-pass" className="label">Current password</label>
-              <input id="contact-pass" type="password" autoComplete="current-password" value={contactPassword} onChange={(e) => setContactPassword(e.target.value)} required className="input" />
+              <PasswordInput id="contact-pass" autoComplete="current-password" value={contactPassword} onChange={(e) => setContactPassword(e.target.value)} required className="input" />
             </div>
             <Notice error={contactError} message={contactMessage} />
             <button type="submit" disabled={contactBusy} className="btn-primary">
@@ -745,7 +848,7 @@ function SecuritySection({
             </button>
           </form>
         ) : (
-          <form onSubmit={verifyContactChange} className="mt-3 space-y-3">
+          <form onSubmit={verifyContactChange} noValidate className="mt-3 space-y-3">
             <Notice error={contactError} message={contactMessage} />
             {contactResult.map((entry) => (
               <div key={entry.identifier} className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">

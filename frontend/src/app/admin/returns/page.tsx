@@ -21,7 +21,7 @@ export default async function AdminReturnsPage({
       ["orders:manage", "orders:view", "refunds:manage", "support:manage"].includes(p),
     )
   ) {
-    redirect("/admin");
+    redirect("/admin?denied=returns");
   }
 
   const qs = orderId ? `?orderId=${encodeURIComponent(orderId)}` : "";

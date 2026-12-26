@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminPaymentsPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/payments");
-  if (!me.data.permissions.includes("payments:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("payments:manage")) redirect("/admin?denied=payments");
   const result = await serverApiSafe<AdminPaymentRow[]>("/api/admin/payments");
   if (!result.ok) {
     return (

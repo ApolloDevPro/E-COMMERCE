@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminSettingsPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/settings");
-  if (!me.data.permissions.includes("settings:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("settings:manage")) redirect("/admin?denied=settings");
   const result = await serverApiSafe<StoreSettings>("/api/admin/settings");
   if (!result.ok) {
     return (

@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminSupportPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/support");
-  if (!me.data.permissions.includes("support:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("support:manage")) redirect("/admin?denied=support");
   const result = await serverApiSafe<Paginated<SupportTicketView>>(
     "/api/admin/support/tickets?pageSize=25",
   );

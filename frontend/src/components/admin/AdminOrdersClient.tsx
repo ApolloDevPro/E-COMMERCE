@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { apiJson, ApiError } from "@/lib/api";
+import { API_URL, apiJson, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   ORDER_STATUS_OPTIONS,
@@ -10,12 +10,22 @@ import {
   type OrderListResponse,
 } from "@/lib/commerce-types";
 
-export default function AdminOrdersClient({ initial }: { initial: OrderListResponse }) {
+export default function AdminOrdersClient({
+  initial,
+  initialSearch = "",
+  initialStatus = "",
+  initialPaymentStatus = "",
+}: {
+  initial: OrderListResponse;
+  initialSearch?: string;
+  initialStatus?: string;
+  initialPaymentStatus?: string;
+}) {
   const [prevInitial, setPrevInitial] = useState(initial);
   const [data, setData] = useState(initial);
-  const [status, setStatus] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("");
-  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState(initialStatus);
+  const [paymentStatus, setPaymentStatus] = useState(initialPaymentStatus);
+  const [search, setSearch] = useState(initialSearch);
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +33,18 @@ export default function AdminOrdersClient({ initial }: { initial: OrderListRespo
   if (prevInitial !== initial) {
     setPrevInitial(initial);
     setData(initial);
+    setStatus(initialStatus);
+    setPaymentStatus(initialPaymentStatus);
+    setSearch(initialSearch);
+    setPage(1);
+  }
+
+  function exportCsv() {
+    const params = new URLSearchParams({ format: "csv" });
+    if (status) params.set("status", status);
+    if (paymentStatus) params.set("paymentStatus", paymentStatus);
+    if (search.trim()) params.set("search", search.trim());
+    window.open(`${API_URL}/api/admin/orders?${params.toString()}`, "_blank", "noopener,noreferrer");
   }
 
   async function load(next: { page?: number; status?: string; paymentStatus?: string; search?: string }) {
@@ -54,12 +76,17 @@ export default function AdminOrdersClient({ initial }: { initial: OrderListRespo
 
   return (
     <div className="space-y-4">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">Commerce</p>
-        <h1 className="mt-0.5 text-2xl font-bold text-slate-900 sm:text-3xl">Orders</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Review orders, update fulfilment status and handle cancellations.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-orange-600">Commerce</p>
+          <h1 className="mt-0.5 text-2xl font-bold text-slate-900 sm:text-3xl">Orders</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Review orders, update fulfilment status and handle cancellations.
+          </p>
+        </div>
+        <button type="button" onClick={exportCsv} className="btn-secondary text-sm">
+          Export CSV
+        </button>
       </div>
 
       <form onSubmit={submitFilters} className="card grid gap-3 p-4 sm:grid-cols-4">

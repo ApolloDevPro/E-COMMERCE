@@ -18,6 +18,7 @@ export default function SupportClient({
   const [ticket, setTicket] = useState<SupportTicketView | null>(initialTickets[0] ?? null);
   const [showNew, setShowNew] = useState(false);
   const [reply, setReply] = useState("");
+  const [replyError, setReplyError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -48,20 +49,33 @@ export default function SupportClient({
   async function sendReply(event: FormEvent) {
     event.preventDefault();
     if (!ticket) return;
-    setBusy("reply");
     setError(null);
     setMessage(null);
+    const trimmed = reply.trim();
+    if (!trimmed) {
+      setReplyError("Enter a reply message.");
+      document.getElementById("support-reply")?.focus();
+      return;
+    }
+    if (trimmed.length > 4000) {
+      setReplyError("Reply must be at most 4,000 characters.");
+      document.getElementById("support-reply")?.focus();
+      return;
+    }
+    setReplyError(null);
+    setBusy("reply");
     try {
       const updated = await apiJson<SupportTicketView>(
         `/api/support/tickets/${ticket.id}/messages`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: reply }),
+          body: JSON.stringify({ message: trimmed }),
         },
       );
       setTicket(updated);
       setReply("");
+      setReplyError(null);
       setMessage("Reply sent.");
       await refreshList();
     } catch (err) {
@@ -214,18 +228,40 @@ export default function SupportClient({
               })}
             </ul>
 
-            <form onSubmit={sendReply} className="mt-4 space-y-2">
-              <label htmlFor="support-reply" className="block text-sm font-medium text-slate-700">
-                Reply to support
-              </label>
+            <form onSubmit={sendReply} noValidate className="mt-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <label htmlFor="support-reply" className="block text-sm font-medium text-slate-700">
+                  Reply to support
+                </label>
+                <span className="text-xs text-slate-400">{reply.trim().length}/4000</span>
+              </div>
               <textarea
                 id="support-reply"
                 value={reply}
-                onChange={(e) => setReply(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setReply(value);
+                  if (replyError) {
+                    const trimmed = value.trim();
+                    setReplyError(
+                      !trimmed
+                        ? "Enter a reply message."
+                        : trimmed.length > 4000
+                          ? "Reply must be at most 4,000 characters."
+                          : null,
+                    );
+                  }
+                }}
+                aria-invalid={Boolean(replyError)}
+                aria-describedby={replyError ? "support-reply-error" : undefined}
                 rows={3}
-                required
-                className="input"
+                className={`input ${replyError ? "input-error" : ""}`}
               />
+              {replyError && (
+                <p id="support-reply-error" className="text-xs text-red-600">
+                  {replyError}
+                </p>
+              )}
               <button type="submit" disabled={busy !== null} className="btn-primary text-sm">
                 {busy === "reply" ? "Sending..." : "Send reply"}
               </button>

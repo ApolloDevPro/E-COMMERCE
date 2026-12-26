@@ -5,6 +5,7 @@ import { config } from "@/lib/config";
 import { AppError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
+import { invalidateCatalogCache } from "@/lib/cache";
 import { roundMoney, calculateTotals } from "@/lib/pricing";
 import {
   computeDeliveryFee,
@@ -950,6 +951,7 @@ export async function placeOrder(
     },
     { timeout: 20000 },
   );
+  invalidateCatalogCache(["catalog", "products"]);
 
   const view = toOrderView(outcome.order, { includePaymentInstructions: true });
   const paymentView = view.payments.find((p) => p.id === outcome.payment.id) ?? null;
@@ -1357,6 +1359,7 @@ export async function cancelOrder(
     },
     { timeout: 15000 },
   );
+  invalidateCatalogCache(["catalog", "products"]);
 
   await writeAudit({
     userId: actor.userId ?? undefined,
@@ -1696,6 +1699,9 @@ export async function updateOrderStatus(
     },
     { timeout: 15000 },
   );
+  if (target === "RETURNED") {
+    invalidateCatalogCache(["catalog", "products"]);
+  }
 
   await writeAudit({
     userId: actor.userId,

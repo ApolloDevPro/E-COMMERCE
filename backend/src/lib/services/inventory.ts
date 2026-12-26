@@ -3,6 +3,7 @@ import type { Prisma, StockMovementType } from "@prisma/client";
 import { AppError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
+import { invalidateCatalogCache } from "@/lib/cache";
 import { roundMoney } from "@/lib/pricing";
 
 export const adjustStockSchema = z.object({
@@ -23,7 +24,7 @@ export async function adjustStock(
   input: StockAdjustmentInput,
   userId?: string,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const variant = await tx.productVariant.findUnique({
       where: { id: variantId },
       include: { product: { select: { name: true, sku: true } } },
@@ -72,6 +73,8 @@ export async function adjustStock(
       },
     };
   });
+  invalidateCatalogCache();
+  return result;
 }
 
 function stockStatus(quantity: number, threshold: number): "OUT_OF_STOCK" | "LOW_STOCK" | "IN_STOCK" {
@@ -423,7 +426,7 @@ export async function receivePurchaseOrder(
   input: z.infer<typeof receivePurchaseOrderSchema>,
   userId?: string,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const po = await tx.purchaseOrder.findUnique({ where: { id }, include: { items: true } });
     if (!po) throw new AppError("Purchase order not found", 404, "PURCHASE_ORDER_NOT_FOUND");
     if (po.status !== "APPROVED" && po.status !== "PARTIALLY_RECEIVED") {
@@ -485,4 +488,6 @@ export async function receivePurchaseOrder(
     });
     return toPurchaseView(updated);
   });
+  invalidateCatalogCache();
+  return result;
 }

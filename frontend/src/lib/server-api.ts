@@ -2,9 +2,9 @@ import { cookies } from "next/headers";
 import { API_URL } from "@/lib/api";
 
 const SERVER_API_URL = (process.env.API_URL ?? API_URL).replace(/\/$/, "");
-const SESSION_COOKIE_NAME =
+export const SESSION_COOKIE_NAME =
   process.env.SESSION_COOKIE_NAME ?? "shopkart_session";
-const GUEST_CART_COOKIE_NAME =
+export const GUEST_CART_COOKIE_NAME =
   process.env.GUEST_CART_COOKIE_NAME ?? "shopkart_guest_cart";
 
 export class ServerApiError extends Error {
@@ -40,6 +40,10 @@ export async function serverApi<T>(path: string): Promise<T> {
     throw new ServerApiError("The ShopKart API is unavailable", 503, "API_UNAVAILABLE");
   }
 
+  return parseApiResponse<T>(res);
+}
+
+async function parseApiResponse<T>(res: Response): Promise<T> {
   const json = await res.json().catch(() => null);
   if (!res.ok) {
     throw new ServerApiError(
@@ -49,6 +53,26 @@ export async function serverApi<T>(path: string): Promise<T> {
     );
   }
   return (json?.data ?? json) as T;
+}
+
+// Public catalogue endpoints (products, categories, brands) are identical for
+// every visitor, so they can be served from Next.js' data cache instead of
+// hitting the API on each request. Cached responses carry cache tags so
+// POST /api/revalidate can expire them immediately after backend mutations.
+export async function serverApiPublic<T>(
+  path: string,
+  revalidateSeconds: number,
+  tags: string[] = ["catalog"],
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${SERVER_API_URL}${path}`, {
+      next: { revalidate: revalidateSeconds, tags },
+    });
+  } catch {
+    throw new ServerApiError("The ShopKart API is unavailable", 503, "API_UNAVAILABLE");
+  }
+  return parseApiResponse<T>(res);
 }
 
 export async function serverApiSafe<T>(

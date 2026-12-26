@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminInventoryPage() {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/inventory");
-  if (!me.data.permissions.includes("inventory:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("inventory:manage")) redirect("/admin?denied=inventory");
 
   const [inventory, movements, suppliers, purchaseOrders] = await Promise.all([
     serverApiSafe<InventoryResponse>("/api/admin/inventory?pageSize=50"),

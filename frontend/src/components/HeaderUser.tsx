@@ -6,13 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export default function HeaderUser({
-  name,
-  isStaff,
-}: {
-  name: string | null;
-  isStaff: boolean;
-}) {
+export default function HeaderUser({ name }: { name: string | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -70,14 +64,6 @@ export default function HeaderUser({
       >
         Support
       </Link>
-      {isStaff && (
-        <Link
-          href="/admin/banners"
-          className="hidden rounded-full bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white md:inline"
-        >
-          Admin
-        </Link>
-      )}
       <button
         type="button"
         onClick={signOut}

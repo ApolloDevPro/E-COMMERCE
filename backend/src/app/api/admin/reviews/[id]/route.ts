@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/auth/session";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
+import { invalidateCatalogCache } from "@/lib/cache";
 
 const statusSchema = z.object({
   status: z.enum(["PENDING", "APPROVED", "REJECTED"]),
@@ -22,6 +23,7 @@ async function recomputeProductRating(productId: string) {
       ratingCount: agg._count._all,
     },
   });
+  invalidateCatalogCache();
 }
 
 type Ctx = { params: Promise<{ id: string }> };

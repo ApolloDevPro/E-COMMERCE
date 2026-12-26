@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import AdminHeader from "@/components/admin/AdminHeader";
 import AdminSidebar, { type AdminNavItem } from "@/components/admin/AdminSidebar";
+import { hasStaffAccess } from "@/lib/auth-access";
 import { serverApiSafe } from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";
@@ -12,22 +13,6 @@ type AdminProfile = {
   permissions: string[];
 };
 
-const STAFF_PERMISSIONS = [
-  "catalogue:manage",
-  "users:manage",
-  "roles:manage",
-  "content:manage",
-  "reports:view",
-  "orders:view",
-  "orders:manage",
-  "payments:manage",
-  "inventory:manage",
-  "deliveries:manage",
-  "refunds:manage",
-  "support:manage",
-  "settings:manage",
-];
-
 export default async function AdminLayout({
   children,
 }: {
@@ -37,10 +22,7 @@ export default async function AdminLayout({
   if (!me.ok) {
     redirect("/login?next=/admin");
   }
-  if (
-    me.data.status !== "ACTIVE" ||
-    !me.data.permissions.some((p) => STAFF_PERMISSIONS.includes(p))
-  ) {
+  if (!hasStaffAccess(me.data)) {
     redirect("/account");
   }
 

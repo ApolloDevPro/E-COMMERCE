@@ -434,7 +434,7 @@ export default function AdminReturnsClient({
                   )}
 
                   {nextActions.includes("receive") && (
-                    <form onSubmit={receiveReturn} className="space-y-2">
+                    <form onSubmit={receiveReturn} noValidate className="space-y-2">
                       <p className="text-xs font-semibold text-slate-700">Received quantities</p>
                       {detail.items.map((item) => (
                         <div key={item.id} className="flex items-center justify-between gap-2 text-xs">

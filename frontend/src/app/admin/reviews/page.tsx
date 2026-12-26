@@ -17,7 +17,7 @@ export default async function AdminReviewsPage({
 }) {
   const me = await serverApiSafe<{ permissions: string[] }>("/api/me");
   if (!me.ok) redirect("/login?next=/admin/reviews");
-  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin");
+  if (!me.data.permissions.includes("catalogue:manage")) redirect("/admin?denied=reviews");
 
   const params = await searchParams;
   const status = params.status ?? "";

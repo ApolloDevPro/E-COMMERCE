@@ -3,6 +3,7 @@ import type { OrderStatus, Prisma, ReturnStatus } from "@prisma/client";
 import { AppError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
+import { invalidateCatalogCache } from "@/lib/cache";
 import { roundMoney } from "@/lib/pricing";
 import { returnWindowExpired } from "@/lib/orders";
 import { createRefund, newReference } from "@/lib/services/refunds";
@@ -493,6 +494,7 @@ export async function receiveReturn(
 
     return { request, refund };
   });
+  invalidateCatalogCache(["catalog", "products"]);
 
   await writeAudit({
     userId: actor.userId ?? undefined,
@@ -633,6 +635,7 @@ export async function inspectReturn(
     });
     return request;
   });
+  invalidateCatalogCache(["catalog", "products"]);
 
   await writeAudit({
     userId: actor.userId ?? undefined,

@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { apiJson, ApiError } from "@/lib/api";
+import { isValidEmail, normalizePhone } from "@/lib/auth-validation";
 import { formatDate, formatMoney } from "@/lib/format";
 import { statusBadgeClass, statusLabel } from "@/lib/commerce-types";
 
@@ -167,9 +168,18 @@ export default function AdminInventoryClient({
   function submitAdjust(event: FormEvent) {
     event.preventDefault();
     if (!adjustTarget) return;
-    setBusy(true);
     setError(null);
     setMessage(null);
+    const delta = Number(adjustDelta);
+    if (!Number.isInteger(delta) || delta === 0) {
+      setError("Enter a non-zero whole number adjustment (positive to add, negative to deduct).");
+      return;
+    }
+    if (adjustReason.trim().length < 2) {
+      setError("Provide a reason for the stock adjustment.");
+      return;
+    }
+    setBusy(true);
     const target = adjustTarget;
     apiJson(`/api/admin/inventory/${target.variantId}/adjust`, {
       method: "POST",
@@ -200,9 +210,21 @@ export default function AdminInventoryClient({
 
   function submitSupplier(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError(null);
     setMessage(null);
+    if (supplierName.trim().length < 2) {
+      setError("Supplier name must be at least 2 characters.");
+      return;
+    }
+    if (supplierEmail.trim() && !isValidEmail(supplierEmail.trim())) {
+      setError("Enter a valid supplier email address.");
+      return;
+    }
+    if (supplierPhone.trim() && (supplierPhone.trim().length < 7 || !normalizePhone(supplierPhone.trim()))) {
+      setError("Enter a valid supplier phone number.");
+      return;
+    }
+    setBusy(true);
     apiJson<SupplierRow>("/api/admin/suppliers", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -401,7 +423,7 @@ export default function AdminInventoryClient({
           </form>
 
           {adjustTarget && (
-            <form onSubmit={submitAdjust} className="card space-y-3 border-orange-200 p-4">
+            <form onSubmit={submitAdjust} noValidate className="card space-y-3 border-orange-200 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
@@ -623,7 +645,7 @@ export default function AdminInventoryClient({
 
       {tab === "suppliers" && (
         <div className="grid gap-4 lg:grid-cols-3">
-          <form onSubmit={submitSupplier} className="card space-y-3 p-4">
+          <form onSubmit={submitSupplier} noValidate className="card space-y-3 p-4">
             <h2 className="text-sm font-bold text-slate-900">Add supplier</h2>
             <input
               value={supplierName}
@@ -705,7 +727,7 @@ export default function AdminInventoryClient({
 
       {tab === "purchase-orders" && (
         <div className="space-y-4">
-          <form onSubmit={submitPurchaseOrder} className="card space-y-3 p-4">
+          <form onSubmit={submitPurchaseOrder} noValidate className="card space-y-3 p-4">
             <h2 className="text-sm font-bold text-slate-900">New purchase order</h2>
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
