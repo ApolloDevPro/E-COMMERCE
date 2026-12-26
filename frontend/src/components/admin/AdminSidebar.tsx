@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 
 export type AdminNavItem = {
   href: string;
@@ -211,6 +212,7 @@ function NavIcon({ name }: { name: AdminNavItem["icon"] }) {
 
 export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
   const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(false);
 
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
@@ -229,11 +231,11 @@ export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
   }
 
   return (
-    <aside className="shrink-0 lg:h-full lg:w-64">
+    <aside className={`shrink-0 lg:h-full ${collapsed ? "lg:w-16" : "lg:w-64"}`}>
       {/* Mobile horizontal tab bar */}
       <nav
         aria-label="Admin navigation"
-        className="flex shrink-0 gap-1.5 overflow-x-auto bg-slate-950 px-3 py-2.5 sm:px-4 lg:hidden"
+        className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-white/15 bg-gradient-to-r from-[#0d9488] via-[#0f766e] to-[#115e59] px-3 py-2.5 sm:px-4 lg:hidden"
       >
         {items.map((item) => (
           <Link
@@ -241,8 +243,8 @@ export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
             href={item.href}
             className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
               isActive(item.href)
-                ? "bg-white text-slate-900 shadow-sm"
-                : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white"
+                ? "bg-white text-teal-900 shadow-sm"
+                : "border border-white/20 bg-white/15 text-white hover:bg-white/25"
             }`}
           >
             <NavIcon name={item.icon} />
@@ -251,38 +253,71 @@ export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
         ))}
       </nav>
 
-      {/* Desktop sticky sidebar */}
-      <div className="hidden h-full min-h-0 flex-col overflow-y-auto bg-slate-950 px-3 py-5 text-slate-300 lg:flex">
-        <nav aria-label="Admin sidebar" className="flex-1 space-y-6">
+      {/* Desktop sidebar */}
+      <div
+        className={`relative hidden h-full min-h-0 flex-col overflow-y-auto bg-gradient-to-b from-[#0d9488] via-[#0f766e] to-[#115e59] py-4 text-teal-50 lg:flex ${
+          collapsed ? "px-2" : "px-3"
+        }`}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b from-orange-400/25 via-orange-400/10 to-transparent"
+        />
+        <div className={`relative flex pb-3 ${collapsed ? "justify-center" : "justify-end"}`}>
+          <button
+            type="button"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-4 w-4" aria-hidden="true">
+              {collapsed ? (
+                <path strokeLinecap="round" strokeLinejoin="round" d="m9 6 6 6-6 6" />
+              ) : (
+                <path strokeLinecap="round" strokeLinejoin="round" d="m15 6-6 6 6 6" />
+              )}
+            </svg>
+          </button>
+        </div>
+        <nav aria-label="Admin sidebar" className="relative flex-1 space-y-5">
           {grouped.map((group) => (
             <div key={group.label}>
-              <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">
-                {group.label}
-              </p>
-              <div className="mt-2 space-y-0.5">
+              {collapsed ? (
+                <div aria-hidden="true" className="mx-auto mb-2 h-px w-6 bg-white/10 first:hidden" />
+              ) : (
+                <p className="px-3 text-[10px] font-bold uppercase tracking-[0.18em] text-teal-100/80">
+                  {group.label}
+                </p>
+              )}
+              <div className={`${collapsed ? "" : "mt-2"} space-y-0.5`}>
                 {group.items.map((item) => {
                   const active = isActive(item.href);
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
+                      title={collapsed ? item.label : undefined}
+                      aria-label={collapsed ? item.label : undefined}
                       aria-current={active ? "page" : undefined}
-                      className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                      className={`relative flex items-center gap-3 rounded-lg py-2 text-sm font-medium transition ${
+                        collapsed ? "justify-center px-0" : "px-3"
+                      } ${
                         active
-                          ? "bg-white/10 text-white"
-                          : "text-slate-400 hover:bg-white/5 hover:text-white"
+                          ? "bg-white/25 text-white shadow-sm shadow-black/20"
+                          : "text-teal-50/90 hover:bg-white/15 hover:text-white"
                       }`}
                     >
                       {active && (
                         <span
                           aria-hidden="true"
-                          className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-orange-500"
+                          className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-orange-400"
                         />
                       )}
-                      <span className={active ? "text-orange-400" : "text-slate-500"}>
+                      <span className={active ? "text-amber-300" : "text-teal-100/80"}>
                         <NavIcon name={item.icon} />
                       </span>
-                      {item.label}
+                      {!collapsed && <span className="truncate">{item.label}</span>}
                     </Link>
                   );
                 })}

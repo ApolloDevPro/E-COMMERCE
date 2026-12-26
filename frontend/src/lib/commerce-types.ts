@@ -528,6 +528,24 @@ export type ReportData = {
     refunds: number;
     netRevenue: number;
     averageOrderValue: number;
+    cogs: number;
+    grossProfit: number;
+    marginPercent: number;
+    returnsCount: number;
+    refundCount: number;
+    cancellationRate: number;
+    refundRate: number;
+    returnRate: number;
+  };
+  comparison: {
+    fromDate: string;
+    toDate: string;
+    totalOrders: number;
+    salesOrders: number;
+    grossSales: number;
+    netRevenue: number;
+    refunds: number;
+    averageOrderValue: number;
   };
   ordersByStatus: Array<{ status: string; label: string; count: number; value: number }>;
   daily: Array<{
@@ -546,8 +564,30 @@ export type ReportData = {
     sku: string;
     quantity: number;
     revenue: number;
+    cost: number;
+    profit: number;
   }>;
   categorySales: Array<{ categoryName: string; quantity: number; revenue: number }>;
+  brandSales: Array<{ brandName: string; quantity: number; revenue: number }>;
+  topCustomers: Array<{
+    name: string;
+    email: string;
+    orders: number;
+    revenue: number;
+    lastOrderAt: string;
+  }>;
+  couponUsage: Array<{ code: string; orders: number; discount: number }>;
+  cancellationReasons: Array<{ reason: string; count: number; value: number }>;
+  delivery: {
+    averageDeliveryHours: number | null;
+    deliveredShipments: number;
+    failedDeliveries: number;
+    byMethod: Array<{ method: string; orders: number; revenue: number }>;
+    byZone: Array<{ zone: string; orders: number; revenue: number }>;
+    byRider: Array<{ rider: string; orders: number; revenue: number }>;
+  };
+  weekdaySales: Array<{ day: string; orders: number; revenue: number }>;
+  hourlySales: Array<{ hour: number; orders: number; revenue: number }>;
   paymentSummary: Array<{
     method: string;
     label: string;
@@ -576,6 +616,15 @@ export type ReportData = {
     valuation: number;
     lowStockCount: number;
     outOfStockCount: number;
+    deadStockCount: number;
+    slowMovers: Array<{
+      id: string;
+      name: string;
+      sku: string;
+      slug: string;
+      salesCount: number;
+      viewCount: number;
+    }>;
     lowStockItems: Array<{
       id: string;
       sku: string;

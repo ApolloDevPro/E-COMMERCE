@@ -107,6 +107,7 @@ export default async function AdminLayout({
         items={navItems}
         adminName={me.data.fullName}
         roles={me.data.roles}
+        permissions={perms}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row lg:items-stretch">
         <AdminSidebar items={navItems} />

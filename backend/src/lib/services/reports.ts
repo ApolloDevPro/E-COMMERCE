@@ -69,6 +69,9 @@ export type ReportsData = Awaited<ReturnType<typeof buildReportsData>>;
 export async function buildReportsData(query: { from?: string; to?: string }) {
   const range = resolveReportRange(query);
   const saleStatuses = SALE_STATUSES as OrderStatus[];
+  const rangeMs = range.to.getTime() - range.from.getTime();
+  const previousTo = new Date(range.from.getTime() - 1);
+  const previousFrom = startOfUtcDay(new Date(previousTo.getTime() - rangeMs));
 
   const [
     orders,
@@ -80,6 +83,11 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
     newRegisteredUsers,
     variants,
     lowStockVariants,
+    brands,
+    deadStockCount,
+    slowMovers,
+    previousOrders,
+    previousTotalOrders,
   ] = await Promise.all([
     prisma.order.findMany({
       where: { placedAt: { gte: range.from, lte: range.to } },
@@ -97,9 +105,19 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
         amountPaid: true,
         refundedTotal: true,
         email: true,
+        customerName: true,
         userId: true,
         isGuest: true,
         placedAt: true,
+        cancelReason: true,
+        couponCode: true,
+        deliveryMethodName: true,
+        deliveryZoneId: true,
+        deliveryZone: { select: { name: true } },
+        riderId: true,
+        rider: { select: { fullName: true } },
+        dispatchedAt: true,
+        deliveredAt: true,
         items: {
           select: {
             productName: true,
@@ -141,7 +159,13 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
       where: { createdAt: { gte: range.from, lte: range.to } },
     }),
     prisma.productVariant.findMany({
-      select: { stockQuantity: true, lowStockThreshold: true, costPrice: true, isActive: true },
+      select: {
+        sku: true,
+        stockQuantity: true,
+        lowStockThreshold: true,
+        costPrice: true,
+        isActive: true,
+      },
     }),
     prisma.productVariant.findMany({
       where: { isActive: true },
@@ -151,10 +175,35 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
         product: { select: { id: true, name: true, slug: true, status: true } },
       },
     }),
+    prisma.brand.findMany({ select: { id: true, name: true } }),
+    prisma.product.count({ where: { status: "ACTIVE", salesCount: 0 } }),
+    prisma.product.findMany({
+      where: { status: "ACTIVE" },
+      orderBy: [{ salesCount: "asc" }, { viewCount: "desc" }],
+      take: 6,
+      select: { id: true, name: true, sku: true, slug: true, salesCount: true, viewCount: true },
+    }),
+    prisma.order.findMany({
+      where: {
+        placedAt: { gte: previousFrom, lte: previousTo },
+        status: { in: saleStatuses },
+      },
+      select: { grandTotal: true, refundedTotal: true },
+    }),
+    prisma.order.count({
+      where: { placedAt: { gte: previousFrom, lte: previousTo } },
+    }),
   ]);
 
+  const round1 = (value: number) => Math.round(value * 10) / 10;
   const saleOrders = orders.filter((o) => saleStatuses.includes(o.status));
   const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+  const brandName = new Map(brands.map((b) => [b.id, b.name]));
+  const costBySku = new Map(
+    variants
+      .filter((v) => v.costPrice !== null && v.costPrice !== undefined)
+      .map((v) => [v.sku, Number(v.costPrice)]),
+  );
 
   let grossSales = 0;
   let discounts = 0;
@@ -164,8 +213,28 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
   let refunds = 0;
   let cancelledOrders = 0;
   let cancelledValue = 0;
-  const productMap = new Map<string, { productName: string; sku: string; quantity: number; revenue: number }>();
-  const categoryMap = new Map<string, { name: string; quantity: number; revenue: number }>();
+  let totalCogs = 0;
+  let failedDeliveries = 0;
+  let deliveryHoursSum = 0;
+  let deliveryHoursCount = 0;
+  const productMap = new Map<
+    string,
+    { productName: string; sku: string; quantity: number; revenue: number; cost: number }
+  >();
+  const categoryMap = new Map<string, { categoryName: string; quantity: number; revenue: number }>();
+  const brandMap = new Map<string, { brandName: string; quantity: number; revenue: number }>();
+  const customerMap = new Map<
+    string,
+    { name: string; email: string; orders: number; revenue: number; lastOrderAt: string }
+  >();
+  const couponMap = new Map<string, { code: string; orders: number; discount: number }>();
+  const cancellationMap = new Map<string, { reason: string; count: number; value: number }>();
+  const deliveryMethodMap = new Map<string, { method: string; orders: number; revenue: number }>();
+  const zoneMap = new Map<string, { zone: string; orders: number; revenue: number }>();
+  const riderMap = new Map<string, { rider: string; orders: number; revenue: number }>();
+  const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekdaySales = WEEKDAYS.map((day) => ({ day, orders: 0, revenue: 0 }));
+  const hourlySales = Array.from({ length: 24 }, (_, hour) => ({ hour, orders: 0, revenue: 0 }));
   const dailyMap = new Map<
     string,
     { date: string; orders: number; grossSales: number; discounts: number; tax: number; deliveryFees: number; totalRevenue: number; refunds: number }
@@ -178,19 +247,91 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
   for (const order of orders) {
     if (order.status === "CANCELLED") {
       cancelledOrders += 1;
-      cancelledValue += Number(order.grandTotal);
+      const value = Number(order.grandTotal);
+      cancelledValue += value;
+      const reason = order.cancelReason?.trim() || "Not specified";
+      const entry = cancellationMap.get(reason) ?? { reason, count: 0, value: 0 };
+      entry.count += 1;
+      entry.value += value;
+      cancellationMap.set(reason, entry);
     }
     if (!saleStatuses.includes(order.status)) continue;
+    if (order.status === "DELIVERY_FAILED") failedDeliveries += 1;
+    if (order.dispatchedAt && order.deliveredAt) {
+      const hours = (order.deliveredAt.getTime() - order.dispatchedAt.getTime()) / 3600000;
+      if (hours >= 0) {
+        deliveryHoursSum += hours;
+        deliveryHoursCount += 1;
+      }
+    }
+    const orderTotal = Number(order.grandTotal);
     grossSales += Number(order.subtotal);
     discounts += Number(order.couponDiscount);
     tax += Number(order.taxTotal);
     deliveryFees += Number(order.deliveryFee);
-    totalRevenue += Number(order.grandTotal);
+    totalRevenue += orderTotal;
     refunds += Number(order.refundedTotal);
     if (order.isGuest) guestOrders += 1;
     else registeredOrders += 1;
     const email = order.email.toLowerCase();
     emailCounts.set(email, (emailCounts.get(email) ?? 0) + 1);
+    const customer = customerMap.get(email) ?? {
+      name: order.customerName,
+      email,
+      orders: 0,
+      revenue: 0,
+      lastOrderAt: order.placedAt.toISOString(),
+    };
+    customer.orders += 1;
+    customer.revenue += orderTotal;
+    if (order.placedAt.toISOString() > customer.lastOrderAt) {
+      customer.lastOrderAt = order.placedAt.toISOString();
+    }
+    customerMap.set(email, customer);
+
+    if (order.couponCode) {
+      const coupon = couponMap.get(order.couponCode) ?? {
+        code: order.couponCode,
+        orders: 0,
+        discount: 0,
+      };
+      coupon.orders += 1;
+      coupon.discount += Number(order.couponDiscount);
+      couponMap.set(order.couponCode, coupon);
+    }
+
+    const methodLabel = order.deliveryMethodName ?? "Unspecified";
+    const method = deliveryMethodMap.get(methodLabel) ?? {
+      method: methodLabel,
+      orders: 0,
+      revenue: 0,
+    };
+    method.orders += 1;
+    method.revenue += orderTotal;
+    deliveryMethodMap.set(methodLabel, method);
+
+    const zoneLabel = order.deliveryZone?.name ?? "Unassigned";
+    const zone = zoneMap.get(zoneLabel) ?? { zone: zoneLabel, orders: 0, revenue: 0 };
+    zone.orders += 1;
+    zone.revenue += orderTotal;
+    zoneMap.set(zoneLabel, zone);
+
+    const riderLabel = order.rider?.fullName ?? "Unassigned";
+    const rider = riderMap.get(riderLabel) ?? { rider: riderLabel, orders: 0, revenue: 0 };
+    rider.orders += 1;
+    rider.revenue += orderTotal;
+    riderMap.set(riderLabel, rider);
+
+    const weekday = weekdaySales[order.placedAt.getUTCDay()];
+    if (weekday) {
+      weekday.orders += 1;
+      weekday.revenue += orderTotal;
+    }
+    const hourBucket = hourlySales[order.placedAt.getUTCHours()];
+    if (hourBucket) {
+      hourBucket.orders += 1;
+      hourBucket.revenue += orderTotal;
+    }
 
     const dayKey = order.placedAt.toISOString().slice(0, 10);
     const day = dailyMap.get(dayKey) ?? {
@@ -208,32 +349,52 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
     day.discounts += Number(order.couponDiscount);
     day.tax += Number(order.taxTotal);
     day.deliveryFees += Number(order.deliveryFee);
-    day.totalRevenue += Number(order.grandTotal);
+    day.totalRevenue += orderTotal;
     day.refunds += Number(order.refundedTotal);
     dailyMap.set(dayKey, day);
 
     for (const item of order.items) {
       const key = `${item.sku}`;
+      const lineTotal = Number(item.lineTotal);
+      const lineCost = (costBySku.get(item.sku) ?? 0) * item.quantity;
+      totalCogs += lineCost;
       const entry = productMap.get(key) ?? {
         productName: item.productName,
         sku: item.sku,
         quantity: 0,
         revenue: 0,
+        cost: 0,
       };
       entry.quantity += item.quantity;
-      entry.revenue += Number(item.lineTotal);
+      entry.revenue += lineTotal;
+      entry.cost += lineCost;
       productMap.set(key, entry);
 
-      const snapshot = (item.productSnapshot ?? {}) as { categoryId?: string | null };
+      const snapshot = (item.productSnapshot ?? {}) as {
+        categoryId?: string | null;
+        brandId?: string | null;
+      };
       const catId = snapshot.categoryId ?? "uncategorised";
       const cat = categoryMap.get(catId) ?? {
-        name: catId === "uncategorised" ? "Uncategorised" : (categoryName.get(catId) ?? "Uncategorised"),
+        categoryName:
+          catId === "uncategorised" ? "Uncategorised" : (categoryName.get(catId) ?? "Uncategorised"),
         quantity: 0,
         revenue: 0,
       };
       cat.quantity += item.quantity;
-      cat.revenue += Number(item.lineTotal);
+      cat.revenue += lineTotal;
       categoryMap.set(catId, cat);
+
+      const brandId = snapshot.brandId ?? "unbranded";
+      const brand = brandMap.get(brandId) ?? {
+        brandName:
+          brandId === "unbranded" ? "Unbranded" : (brandName.get(brandId) ?? "Unbranded"),
+        quantity: 0,
+        revenue: 0,
+      };
+      brand.quantity += item.quantity;
+      brand.revenue += lineTotal;
+      brandMap.set(brandId, brand);
     }
   }
 
@@ -266,6 +427,21 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
 
   const netRevenue = roundMoney(totalRevenue - refunds);
   const salesCount = saleOrders.length;
+  const returnsCount = returnGroups.reduce((sum, g) => sum + g._count._all, 0);
+  const refundCount = refundGroups.reduce((sum, g) => sum + g._count._all, 0);
+  const cogs = roundMoney(totalCogs);
+  const grossProfit = roundMoney(netRevenue - cogs);
+  const marginPercent = netRevenue > 0 ? round1((grossProfit / netRevenue) * 100) : 0;
+
+  let previousRevenue = 0;
+  let previousRefunds = 0;
+  for (const order of previousOrders) {
+    previousRevenue += Number(order.grandTotal);
+    previousRefunds += Number(order.refundedTotal);
+  }
+  const previousNetRevenue = roundMoney(previousRevenue - previousRefunds);
+  const previousAverageOrderValue =
+    previousOrders.length > 0 ? roundMoney(previousNetRevenue / previousOrders.length) : 0;
 
   const paymentOrderMap = new Map<
     string,
@@ -325,6 +501,24 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
       refunds: roundMoney(refunds),
       netRevenue,
       averageOrderValue: salesCount > 0 ? roundMoney(netRevenue / salesCount) : 0,
+      cogs,
+      grossProfit,
+      marginPercent,
+      returnsCount,
+      refundCount,
+      cancellationRate: orders.length > 0 ? round1((cancelledOrders / orders.length) * 100) : 0,
+      refundRate: salesCount > 0 ? round1((refundCount / salesCount) * 100) : 0,
+      returnRate: salesCount > 0 ? round1((returnsCount / salesCount) * 100) : 0,
+    },
+    comparison: {
+      fromDate: previousFrom.toISOString().slice(0, 10),
+      toDate: previousTo.toISOString().slice(0, 10),
+      totalOrders: previousTotalOrders,
+      salesOrders: previousOrders.length,
+      grossSales: roundMoney(previousRevenue),
+      netRevenue: previousNetRevenue,
+      refunds: roundMoney(previousRefunds),
+      averageOrderValue: previousAverageOrderValue,
     },
     ordersByStatus: Object.entries(statusCounts)
       .map(([status, count]) => ({
@@ -340,12 +534,50 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
       .sort((a, b) => b.count - a.count),
     daily,
     topProducts: Array.from(productMap.values())
-      .map((p) => ({ ...p, revenue: roundMoney(p.revenue) }))
+      .map((p) => ({
+        productName: p.productName,
+        sku: p.sku,
+        quantity: p.quantity,
+        revenue: roundMoney(p.revenue),
+        cost: roundMoney(p.cost),
+        profit: roundMoney(p.revenue - p.cost),
+      }))
       .sort((a, b) => b.revenue - a.revenue)
       .slice(0, 10),
     categorySales: Array.from(categoryMap.values())
       .map((c) => ({ ...c, revenue: roundMoney(c.revenue) }))
       .sort((a, b) => b.revenue - a.revenue),
+    brandSales: Array.from(brandMap.values())
+      .map((b) => ({ ...b, revenue: roundMoney(b.revenue) }))
+      .sort((a, b) => b.revenue - a.revenue),
+    topCustomers: Array.from(customerMap.values())
+      .map((c) => ({ ...c, revenue: roundMoney(c.revenue) }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 10),
+    couponUsage: Array.from(couponMap.values())
+      .map((c) => ({ ...c, discount: roundMoney(c.discount) }))
+      .sort((a, b) => b.discount - a.discount)
+      .slice(0, 10),
+    cancellationReasons: Array.from(cancellationMap.values())
+      .map((c) => ({ ...c, value: roundMoney(c.value) }))
+      .sort((a, b) => b.count - a.count),
+    delivery: {
+      averageDeliveryHours:
+        deliveryHoursCount > 0 ? round1(deliveryHoursSum / deliveryHoursCount) : null,
+      deliveredShipments: deliveryHoursCount,
+      failedDeliveries,
+      byMethod: Array.from(deliveryMethodMap.values())
+        .map((m) => ({ ...m, revenue: roundMoney(m.revenue) }))
+        .sort((a, b) => b.orders - a.orders),
+      byZone: Array.from(zoneMap.values())
+        .map((z) => ({ ...z, revenue: roundMoney(z.revenue) }))
+        .sort((a, b) => b.orders - a.orders),
+      byRider: Array.from(riderMap.values())
+        .map((r) => ({ ...r, revenue: roundMoney(r.revenue) }))
+        .sort((a, b) => b.orders - a.orders),
+    },
+    weekdaySales: weekdaySales.map((d) => ({ ...d, revenue: roundMoney(d.revenue) })),
+    hourlySales: hourlySales.map((h) => ({ ...h, revenue: roundMoney(h.revenue) })),
     paymentSummary: Array.from(paymentOrderMap.values()).map((p) => ({
       method: p.method,
       label: p.label,
@@ -381,6 +613,15 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
       valuation: inventoryValuation,
       lowStockCount,
       outOfStockCount,
+      deadStockCount,
+      slowMovers: slowMovers.map((p) => ({
+        id: p.id,
+        name: p.name,
+        sku: p.sku,
+        slug: p.slug,
+        salesCount: p.salesCount,
+        viewCount: p.viewCount,
+      })),
       lowStockItems: lowStockVariants
         .filter((v) => v.stockQuantity <= v.lowStockThreshold)
         .slice(0, 10)
@@ -431,14 +672,21 @@ export function reportsToCsv(data: ReportsData): string {
     );
   }
   lines.push("");
-  lines.push("Product,SKU,Quantity,Revenue");
+  lines.push("Product,SKU,Quantity,Revenue,Cost,Gross profit");
   for (const p of data.topProducts) {
-    lines.push([p.productName, p.sku, p.quantity, p.revenue].map(csvEscape).join(","));
+    lines.push(
+      [p.productName, p.sku, p.quantity, p.revenue, p.cost, p.profit].map(csvEscape).join(","),
+    );
   }
   lines.push("");
   lines.push("Category,Quantity,Revenue");
   for (const c of data.categorySales) {
-    lines.push([c.name, c.quantity, c.revenue].map(csvEscape).join(","));
+    lines.push([c.categoryName, c.quantity, c.revenue].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Brand,Quantity,Revenue");
+  for (const b of data.brandSales) {
+    lines.push([b.brandName, b.quantity, b.revenue].map(csvEscape).join(","));
   }
   lines.push("");
   lines.push("Payment method,Orders,Revenue,Paid,Outstanding");
@@ -446,9 +694,59 @@ export function reportsToCsv(data: ReportsData): string {
     lines.push([p.label, p.orders, p.revenue, p.paid, p.outstanding].map(csvEscape).join(","));
   }
   lines.push("");
+  lines.push("Payment method,Status,Count,Amount");
+  for (const t of data.paymentTransactions) {
+    lines.push([t.label, t.status, t.count, t.amount].map(csvEscape).join(","));
+  }
+  lines.push("");
   lines.push("Order status,Count,Value");
   for (const s of data.ordersByStatus) {
     lines.push([s.label, s.count, s.value].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Refund status,Count,Amount");
+  for (const r of data.refundSummary) {
+    lines.push([r.status, r.count, r.amount].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Return status,Count");
+  for (const r of data.returnSummary) {
+    lines.push([r.status, r.count].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Coupon code,Orders,Discount");
+  for (const c of data.couponUsage) {
+    lines.push([c.code, c.orders, c.discount].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Customer,Email,Orders,Revenue,Last order");
+  for (const c of data.topCustomers) {
+    lines.push([c.name, c.email, c.orders, c.revenue, c.lastOrderAt].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Cancellation reason,Count,Value");
+  for (const c of data.cancellationReasons) {
+    lines.push([c.reason, c.count, c.value].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Delivery method,Orders,Revenue");
+  for (const d of data.delivery.byMethod) {
+    lines.push([d.method, d.orders, d.revenue].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Delivery zone,Orders,Revenue");
+  for (const z of data.delivery.byZone) {
+    lines.push([z.zone, z.orders, z.revenue].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Rider,Orders,Revenue");
+  for (const r of data.delivery.byRider) {
+    lines.push([r.rider, r.orders, r.revenue].map(csvEscape).join(","));
+  }
+  lines.push("");
+  lines.push("Slow mover,SKU,Sales,Views");
+  for (const s of data.inventory.slowMovers) {
+    lines.push([s.name, s.sku, s.salesCount, s.viewCount].map(csvEscape).join(","));
   }
   return lines.join("\r\n");
 }
