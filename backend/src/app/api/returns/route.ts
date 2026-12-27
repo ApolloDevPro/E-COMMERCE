@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { AppError, handleError, ok, readJson } from "@/lib/http";
 import { getSessionContext, requireUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
@@ -50,6 +50,8 @@ export async function POST(request: Request) {
         reason: body.reason,
         description: body.description,
         evidenceUrls: body.evidenceUrls,
+        preferredMethod: body.preferredMethod,
+        scheduledAt: body.scheduledAt,
         items: body.items,
       },
       actor,
@@ -59,3 +61,4 @@ export async function POST(request: Request) {
     return handleError(error);
   }
 }
+

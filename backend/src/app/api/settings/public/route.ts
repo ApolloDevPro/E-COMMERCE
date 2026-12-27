@@ -27,8 +27,13 @@ export async function GET() {
         select: { id: true, name: true, districts: true, feeOverride: true },
       }),
     ]);
+    const districtSet = new Set<string>(settings.districts ?? []);
+    for (const zone of zones) {
+      for (const district of zone.districts) districtSet.add(district);
+    }
     return ok({
       ...settings,
+      availableDistricts: Array.from(districtSet).sort((a, b) => a.localeCompare(b)),
       deliveryMethods: methods.map((m) => ({
         ...m,
         baseFee: Number(m.baseFee),

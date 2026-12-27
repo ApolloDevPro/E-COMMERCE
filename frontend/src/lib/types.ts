@@ -61,13 +61,91 @@ export type BrandPublic = {
   productCount: number;
 };
 
+export type Testimonial = {
+  id: string;
+  rating: number;
+  title: string | null;
+  body: string;
+  author: string;
+  productName: string;
+  productSlug: string;
+  createdAt: string;
+};
+
+export type PublicFaq = {
+  id: string;
+  question: string;
+  answer: string;
+  category: string | null;
+  sortOrder: number;
+};
+
+export type FlashSale = {
+  title: string;
+  endsAt: string;
+  products: ProductCardData[];
+};
+
 export type HomepageData = {
   featured: ProductCardData[];
   newArrivals: ProductCardData[];
   bestSellers: ProductCardData[];
   discounted: ProductCardData[];
+  popular?: ProductCardData[];
+  recommended?: ProductCardData[];
+  flashSale?: FlashSale | null;
+  testimonials?: Testimonial[];
+  faqs?: PublicFaq[];
   categories: CategoriesResult;
   brands: BrandPublic[];
+};
+
+export type PublicSettings = {
+  siteName: string;
+  siteTagline: string;
+  siteDescription: string;
+  currency: string;
+  contactEmail: string;
+  contactPhone: string;
+  contactAddress: string;
+  operatingStatus: "OPEN" | "MAINTENANCE";
+  maintenanceMessage: string;
+  country: string;
+  districts: string[];
+  supportedLanguages: string[];
+  defaultLanguage: string;
+  timezone: string;
+  socialFacebook: string | null;
+  socialInstagram: string | null;
+  socialTwitter: string | null;
+  supportWhatsApp: string | null;
+  newsletterEnabled: boolean;
+  metadataTitle: string;
+  metadataDescription: string;
+  availableDistricts?: string[];
+};
+
+export type ReviewView = {
+  id: string;
+  rating: number;
+  title: string | null;
+  body: string;
+  status?: string;
+  images: string[];
+  videos: string[];
+  helpfulCount: number;
+  verifiedPurchase: boolean;
+  adminReply: string | null;
+  adminRepliedAt: string | null;
+  helpfulByMe?: boolean;
+  author: string;
+  createdAt: string;
+};
+
+export type ReviewEligibility = {
+  eligible: boolean;
+  purchased: boolean;
+  alreadyReviewed: { id: string; status: string } | null;
 };
 
 export type ProductVariantDetail = {
@@ -113,14 +191,9 @@ export type ProductDetail = {
   variants: ProductVariantDetail[];
   inStock: boolean;
   availability: "in_stock" | "low_stock" | "out_of_stock";
-  reviews: Array<{
-    id: string;
-    rating: number;
-    title: string | null;
-    body: string;
-    author: string;
-    createdAt: string;
-  }>;
+  reviews: ReviewView[];
+  metaTitle: string | null;
+  metaDescription: string | null;
   related: ProductCardData[];
   wishlisted: boolean;
   createdAt: string;
@@ -142,6 +215,7 @@ export type CartItemView = {
   id: string;
   state: "ACTIVE" | "SAVED_FOR_LATER";
   productId: string;
+  categoryId?: string;
   productName: string;
   productSlug: string;
   variantId: string;

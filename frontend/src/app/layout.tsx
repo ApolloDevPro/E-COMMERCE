@@ -7,19 +7,26 @@ import {
   SESSION_COOKIE_NAME,
   serverApiSafe,
 } from "@/lib/server-api";
-import type { CartView } from "@/lib/types";
+import type { CartView, PublicSettings } from "@/lib/types";
+import Footer from "@/components/Footer";
 import HeaderUser from "@/components/HeaderUser";
 import SearchBox from "@/components/SearchBox";
 import StorefrontOnly from "@/components/StorefrontOnly";
 
-export const metadata: Metadata = {
-  title: {
-    default: "ShopKart Uganda — Online Shopping for Electronics, Fashion & More",
-    template: "%s | ShopKart",
-  },
-  description:
-    "ShopKart is Uganda's online store for smartphones, laptops, fashion, home essentials and more. Secure payment, mobile money and cash on delivery.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const result = await serverApiSafe<PublicSettings>("/api/settings/public");
+  const settings = result.ok ? result.data : null;
+  const siteName = settings?.siteName || "ShopKart";
+  return {
+    title: {
+      default: settings?.metadataTitle || `${siteName} Uganda - Online Shopping for Electronics, Fashion & More`,
+      template: `%s | ${siteName}`,
+    },
+    description:
+      settings?.metadataDescription ||
+      "ShopKart is Uganda's online store for smartphones, laptops, fashion, home essentials and more. Secure payment, mobile money and cash on delivery.",
+  };
+}
 
 type HeaderProfile = {
   fullName: string;
@@ -67,16 +74,22 @@ const navLinks = [
   { href: "/deals", label: "Deals" },
   { href: "/best-sellers", label: "Best Sellers" },
   { href: "/new-arrivals", label: "New Arrivals" },
+  { href: "/faqs", label: "FAQs" },
   { href: "/about", label: "About Us" },
   { href: "/contact", label: "Contact Us" },
 ];
+
 
 export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { user, cartCount, wishlistCount } = await getHeaderData();
+  const [{ user, cartCount, wishlistCount }, settingsResult] = await Promise.all([
+    getHeaderData(),
+    serverApiSafe<PublicSettings>("/api/settings/public"),
+  ]);
+  const settings = settingsResult.ok ? settingsResult.data : null;
   const displayName = user ? (user.status === "ACTIVE" ? user.fullName : null) : null;
 
   return (
@@ -164,48 +177,7 @@ export default async function RootLayout({
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6">{children}</main>
 
         <StorefrontOnly>
-        <footer className="mt-10 border-t border-slate-200 bg-slate-900 text-slate-300">
-          <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <p className="text-lg font-extrabold text-white">
-                Shop<span className="text-orange-500">Kart</span>
-              </p>
-              <p className="mt-2 text-sm text-slate-400">
-                Shop online across Uganda with Mobile Money, card payments and cash on delivery.
-              </p>
-            </div>
-            <div>
-              <p className="mb-2 text-sm font-semibold text-white">Shop</p>
-              <ul className="space-y-1 text-sm">
-                <li><Link href="/shop" className="hover:text-white">All products</Link></li>
-                <li><Link href="/deals" className="hover:text-white">Deals</Link></li>
-                <li><Link href="/best-sellers" className="hover:text-white">Best sellers</Link></li>
-                <li><Link href="/new-arrivals" className="hover:text-white">New arrivals</Link></li>
-              </ul>
-            </div>
-            <div>
-              <p className="mb-2 text-sm font-semibold text-white">Account</p>
-              <ul className="space-y-1 text-sm">
-                <li><Link href="/account" className="hover:text-white">My account</Link></li>
-                <li><Link href="/cart" className="hover:text-white">Cart</Link></li>
-                <li><Link href="/wishlist" className="hover:text-white">Wishlist</Link></li>
-                <li><Link href="/login" className="hover:text-white">Sign in</Link></li>
-              </ul>
-            </div>
-            <div>
-              <p className="mb-2 text-sm font-semibold text-white">Contact us</p>
-              <ul className="space-y-1 text-sm text-slate-400">
-                <li>Email: support@shopkart.ug</li>
-                <li>Phone: +256 700 000 000</li>
-                <li>Kampala, Uganda</li>
-                <li>Mon–Sat, 8:00–20:00</li>
-              </ul>
-            </div>
-          </div>
-          <div className="border-t border-slate-800 py-4 text-center text-xs text-slate-500">
-            © {new Date().getFullYear()} ShopKart. All rights reserved.
-          </div>
-        </footer>
+          <Footer settings={settings} />
         </StorefrontOnly>
       </body>
     </html>

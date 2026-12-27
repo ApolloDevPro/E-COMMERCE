@@ -15,6 +15,8 @@ export const createReturnSchema = z.object({
   reason: z.string().trim().min(3).max(240),
   description: z.string().trim().max(1000).optional().nullable(),
   evidenceUrls: z.array(z.string().trim().max(500)).max(6).optional().default([]),
+  preferredMethod: z.enum(["DROP_OFF", "PICKUP"]).optional().default("DROP_OFF"),
+  scheduledAt: z.string().trim().optional().nullable(),
   items: z
     .array(
       z.object({
@@ -106,11 +108,19 @@ function toReturnView(request: ReturnWithRelations) {
     reason: request.reason,
     description: request.description,
     evidenceUrls: request.evidenceUrls,
+    preferredMethod: request.preferredMethod,
+    scheduledAt: request.scheduledAt,
+    returnShippingCost: Number(request.returnShippingCost),
     status: request.status,
     refundAmount: request.refundAmount !== null ? Number(request.refundAmount) : null,
     decisionNote: request.decisionNote,
     inspectedNote: request.inspectedNote,
     receivedAt: request.receivedAt,
+    appealedAt: request.appealedAt,
+    appealReason: request.appealReason,
+    appealDecision: request.appealDecision,
+    appealNote: request.appealNote,
+    canAppeal: request.status === "INSPECTION_FAILED" && !request.appealDecision,
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
     items: request.items.map((item) => {
@@ -135,6 +145,8 @@ function toReturnView(request: ReturnWithRelations) {
       status: r.status,
       destination: r.destination,
       processedAt: r.processedAt,
+      otpVerifiedAt: r.otpVerifiedAt,
+      destinationVerifiedAt: r.destinationVerifiedAt,
       createdAt: r.createdAt,
     })),
   };
@@ -211,6 +223,28 @@ export async function createReturnRequest(
     });
   }
 
+  let scheduledAt: Date | null = null;
+  if (input.scheduledAt) {
+    const parsed = new Date(input.scheduledAt);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new AppError("Choose a valid return date and time", 422, "INVALID_SCHEDULE");
+    }
+    if (parsed.getTime() < Date.now() - 60_000) {
+      throw new AppError("The return pickup time must be in the future", 422, "INVALID_SCHEDULE");
+    }
+    scheduledAt = parsed;
+  }
+  if (input.preferredMethod === "PICKUP" && !scheduledAt) {
+    throw new AppError(
+      "Choose a pickup date and time for a courier-collected return",
+      422,
+      "SCHEDULE_REQUIRED",
+    );
+  }
+  const returnShippingCost = settings.freeReturnShipping
+    ? 0
+    : roundMoney(Math.max(0, settings.returnShippingFee ?? 0));
+
   const previousStatus: OrderStatus = order.status;
   const created = await prisma.$transaction(async (tx) => {
     const request = await tx.returnRequest.create({
@@ -223,6 +257,9 @@ export async function createReturnRequest(
         reason: input.reason,
         description: input.description || null,
         evidenceUrls: input.evidenceUrls ?? [],
+        preferredMethod: input.preferredMethod,
+        scheduledAt,
+        returnShippingCost,
         status: "REQUESTED",
         refundAmount: roundMoney(estimatedRefund),
         items: { create: returnItems },
@@ -423,12 +460,14 @@ export async function receiveReturn(
     include: { items: true, payments: { where: { status: "SUCCESSFUL" }, orderBy: { createdAt: "desc" } } },
   });
 
-  let refundAmount = 0;
+  let itemsTotal = 0;
   for (const item of existing.items) {
     const orderItem = order.items.find((oi) => oi.id === item.orderItemId);
-    if (orderItem) refundAmount += Number(orderItem.unitPrice) * item.quantity;
+    if (orderItem) itemsTotal += Number(orderItem.unitPrice) * item.quantity;
   }
-  refundAmount = roundMoney(refundAmount);
+  const refundAmount = roundMoney(
+    Math.max(0, itemsTotal - Number(existing.returnShippingCost ?? 0)),
+  );
 
   const updated = await prisma.$transaction(async (tx) => {
     for (const item of existing.items) {
@@ -687,4 +726,109 @@ function orderBelongsToActor(
     return actor.guestEmail.toLowerCase() === order.email.toLowerCase();
   }
   return false;
+}
+
+export const appealReturnSchema = z.object({
+  reason: z.string().trim().min(5, "Explain why the inspection decision should be reviewed").max(500),
+});
+
+export async function appealReturn(
+  id: string,
+  input: z.infer<typeof appealReturnSchema>,
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const existing = await prisma.returnRequest.findUnique({ where: { id }, include: returnInclude });
+  if (!existing) throw new AppError("Return request not found", 404, "RETURN_NOT_FOUND");
+  if (!orderBelongsToActor(existing.order, actor)) {
+    throw new AppError("Return request not found", 404, "RETURN_NOT_FOUND");
+  }
+  if (existing.status !== "INSPECTION_FAILED") {
+    throw new AppError("Only returns that failed inspection can be appealed", 409, "INVALID_STATUS");
+  }
+  if (existing.appealDecision) {
+    throw new AppError("This return has already been appealed", 409, "APPEAL_ALREADY_SUBMITTED");
+  }
+  const updated = await prisma.returnRequest.update({
+    where: { id },
+    data: {
+      appealReason: input.reason,
+      appealedAt: new Date(),
+      appealDecision: "PENDING",
+      appealNote: null,
+    },
+    include: returnInclude,
+  });
+  await writeAudit({
+    userId: actor.userId ?? undefined,
+    action: "return_appealed",
+    entityType: "ReturnRequest",
+    entityId: id,
+    metadata: { reference: updated.reference, reason: input.reason },
+  });
+  await notifyAdmins({
+    category: "orderUpdates",
+    type: "RETURN_APPEAL",
+    title: "Return inspection appeal",
+    body: `${existing.order.customerName} appealed the failed inspection of return ${updated.reference}: ${input.reason}`,
+    data: { returnId: id, orderId: existing.orderId },
+  });
+  return toReturnView(updated);
+}
+
+export const decideAppealSchema = z.object({
+  action: z.enum(["APPROVE", "REJECT"]),
+  note: z.string().trim().max(500).optional().nullable(),
+});
+
+export async function decideReturnAppeal(
+  id: string,
+  input: z.infer<typeof decideAppealSchema>,
+  actorId: string,
+) {
+  const existing = await prisma.returnRequest.findUnique({ where: { id }, include: returnInclude });
+  if (!existing) throw new AppError("Return request not found", 404, "RETURN_NOT_FOUND");
+  if (existing.appealDecision !== "PENDING") {
+    throw new AppError("This return has no pending appeal", 409, "NO_PENDING_APPEAL");
+  }
+  const approved = input.action === "APPROVE";
+  const updated = await prisma.returnRequest.update({
+    where: { id },
+    data: {
+      appealDecision: approved ? "APPROVED" : "REJECTED",
+      appealNote: input.note || null,
+      ...(approved ? { status: "INSPECTED", inspectedNote: input.note || existing.inspectedNote } : {}),
+    },
+    include: returnInclude,
+  });
+  if (approved) {
+    await prisma.orderStatusHistory.create({
+      data: {
+        orderId: existing.orderId,
+        fromStatus: existing.order.status,
+        toStatus: existing.order.status,
+        note: `Return ${existing.reference} appeal approved; item accepted for refund`,
+        changedById: actorId,
+      },
+    });
+  }
+  await writeAudit({
+    userId: actorId,
+    action: approved ? "return_appeal_approved" : "return_appeal_rejected",
+    entityType: "ReturnRequest",
+    entityId: id,
+    metadata: { reference: existing.reference, note: input.note || null },
+  });
+  await notify({
+    userId: existing.order.userId,
+    email: existing.order.email,
+    phone: existing.order.phone,
+    category: "orderUpdates",
+    type: "RETURN_UPDATE",
+    title: approved ? "Return appeal approved" : "Return appeal declined",
+    body: approved
+      ? `Good news - your appeal for return ${existing.reference} was approved. Your return has been accepted and the refund will be processed shortly.${input.note ? ` Note: ${input.note}` : ""}`
+      : `Your appeal for return ${existing.reference} was declined.${input.note ? ` Reason: ${input.note}` : ""}`,
+    data: { returnId: id, orderId: existing.orderId },
+  });
+  return toReturnView(updated);
 }

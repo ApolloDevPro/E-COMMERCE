@@ -20,6 +20,27 @@ export type StoreSettings = {
   returnWindowDays: number;
   codMaxAmount: number | null;
   paymentMethodsEnabled: PaymentMethodValue[];
+  country?: string;
+  districts?: string[];
+  supportedLanguages?: string[];
+  timezone?: string;
+  maintenanceMessage?: string;
+  newsletterEnabled?: boolean;
+  flashSaleEnabled?: boolean;
+  flashSaleTitle?: string;
+  flashSaleEndsAt?: string | null;
+  returnShippingFee?: number;
+  freeReturnShipping?: boolean;
+  maxDeliveryAttempts?: number;
+  paymentTimeoutMinutes?: number;
+  supportWhatsApp?: string | null;
+  socialFacebook?: string | null;
+  socialInstagram?: string | null;
+  socialTwitter?: string | null;
+  metadataTitle?: string;
+  metadataDescription?: string;
+  efrisEnabled?: boolean;
+  efrisTin?: string;
 };
 
 const ALL_METHODS: Array<{ value: PaymentMethodValue; label: string }> = [
@@ -35,6 +56,8 @@ export default function AdminSettingsClient({ initial }: { initial: StoreSetting
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [districtsText, setDistrictsText] = useState((initial.districts ?? []).join(", "));
+  const [languagesText, setLanguagesText] = useState((initial.supportedLanguages ?? ["en"]).join(", "));
 
   function set<K extends keyof StoreSettings>(key: K, value: StoreSettings[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -119,6 +142,33 @@ export default function AdminSettingsClient({ initial }: { initial: StoreSetting
           returnWindowDays,
           codMaxAmount,
           paymentMethodsEnabled: form.paymentMethodsEnabled,
+          country: form.country ?? "Uganda",
+          districts: districtsText
+            .split(",")
+            .map((d) => d.trim())
+            .filter(Boolean),
+          supportedLanguages: languagesText
+            .split(",")
+            .map((l) => l.trim())
+            .filter(Boolean),
+          timezone: form.timezone ?? "Africa/Kampala",
+          maintenanceMessage: form.maintenanceMessage ?? "",
+          newsletterEnabled: form.newsletterEnabled ?? true,
+          flashSaleEnabled: form.flashSaleEnabled ?? false,
+          flashSaleTitle: form.flashSaleTitle ?? "Flash sale",
+          flashSaleEndsAt: form.flashSaleEndsAt || null,
+          returnShippingFee: Number(form.returnShippingFee ?? 0),
+          freeReturnShipping: form.freeReturnShipping ?? false,
+          maxDeliveryAttempts: Number(form.maxDeliveryAttempts ?? 3),
+          paymentTimeoutMinutes: Number(form.paymentTimeoutMinutes ?? 30),
+          supportWhatsApp: form.supportWhatsApp || null,
+          socialFacebook: form.socialFacebook || null,
+          socialInstagram: form.socialInstagram || null,
+          socialTwitter: form.socialTwitter || null,
+          metadataTitle: form.metadataTitle ?? "",
+          metadataDescription: form.metadataDescription ?? "",
+          efrisEnabled: form.efrisEnabled ?? false,
+          efrisTin: form.efrisTin ?? "",
         }),
       });
       setForm(updated);
@@ -303,6 +353,86 @@ export default function AdminSettingsClient({ initial }: { initial: StoreSetting
               />
               Allow guest checkout
             </label>
+          </div>
+        </section>
+
+        <section className="card space-y-3 p-5">
+          <h2 className="text-sm font-bold text-slate-900">Storefront, regional &amp; operations</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="s-country" className="mb-1 block text-xs font-semibold text-slate-600">Country</label>
+              <input id="s-country" value={form.country ?? ""} onChange={(e) => set("country", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-timezone" className="mb-1 block text-xs font-semibold text-slate-600">Timezone</label>
+              <input id="s-timezone" value={form.timezone ?? ""} onChange={(e) => set("timezone", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-districts" className="mb-1 block text-xs font-semibold text-slate-600">Districts / cities (comma separated)</label>
+              <input id="s-districts" value={districtsText} onChange={(e) => setDistrictsText(e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-languages" className="mb-1 block text-xs font-semibold text-slate-600">Languages (comma separated codes)</label>
+              <input id="s-languages" value={languagesText} onChange={(e) => setLanguagesText(e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-maintenance-msg" className="mb-1 block text-xs font-semibold text-slate-600">Maintenance message</label>
+              <input id="s-maintenance-msg" value={form.maintenanceMessage ?? ""} onChange={(e) => set("maintenanceMessage", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-whatsapp" className="mb-1 block text-xs font-semibold text-slate-600">Support WhatsApp</label>
+              <input id="s-whatsapp" value={form.supportWhatsApp ?? ""} onChange={(e) => set("supportWhatsApp", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-meta-title" className="mb-1 block text-xs font-semibold text-slate-600">Default SEO title</label>
+              <input id="s-meta-title" value={form.metadataTitle ?? ""} onChange={(e) => set("metadataTitle", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-meta-desc" className="mb-1 block text-xs font-semibold text-slate-600">Default SEO description</label>
+              <input id="s-meta-desc" value={form.metadataDescription ?? ""} onChange={(e) => set("metadataDescription", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-fb" className="mb-1 block text-xs font-semibold text-slate-600">Facebook URL</label>
+              <input id="s-fb" value={form.socialFacebook ?? ""} onChange={(e) => set("socialFacebook", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-ig" className="mb-1 block text-xs font-semibold text-slate-600">Instagram URL</label>
+              <input id="s-ig" value={form.socialInstagram ?? ""} onChange={(e) => set("socialInstagram", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-tw" className="mb-1 block text-xs font-semibold text-slate-600">X / Twitter URL</label>
+              <input id="s-tw" value={form.socialTwitter ?? ""} onChange={(e) => set("socialTwitter", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-return-fee" className="mb-1 block text-xs font-semibold text-slate-600">Return shipping fee</label>
+              <input id="s-return-fee" type="number" min={0} value={form.returnShippingFee ?? 0} onChange={(e) => set("returnShippingFee", Number(e.target.value))} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-max-attempts" className="mb-1 block text-xs font-semibold text-slate-600">Max delivery attempts before auto-return</label>
+              <input id="s-max-attempts" type="number" min={1} max={10} value={form.maxDeliveryAttempts ?? 3} onChange={(e) => set("maxDeliveryAttempts", Number(e.target.value))} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-pay-timeout" className="mb-1 block text-xs font-semibold text-slate-600">Awaiting-payment timeout (minutes)</label>
+              <input id="s-pay-timeout" type="number" min={5} max={1440} value={form.paymentTimeoutMinutes ?? 30} onChange={(e) => set("paymentTimeoutMinutes", Number(e.target.value))} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-flash-title" className="mb-1 block text-xs font-semibold text-slate-600">Flash sale title</label>
+              <input id="s-flash-title" value={form.flashSaleTitle ?? ""} onChange={(e) => set("flashSaleTitle", e.target.value)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-flash-ends" className="mb-1 block text-xs font-semibold text-slate-600">Flash sale ends at</label>
+              <input id="s-flash-ends" type="datetime-local" value={form.flashSaleEndsAt ? form.flashSaleEndsAt.slice(0, 16) : ""} onChange={(e) => set("flashSaleEndsAt", e.target.value ? new Date(e.target.value).toISOString() : null)} className="input" />
+            </div>
+            <div>
+              <label htmlFor="s-efris-tin" className="mb-1 block text-xs font-semibold text-slate-600">EFRIS TIN</label>
+              <input id="s-efris-tin" value={form.efrisTin ?? ""} onChange={(e) => set("efrisTin", e.target.value)} className="input" />
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-4 pt-1 text-sm text-slate-700">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.newsletterEnabled ?? true} onChange={(e) => set("newsletterEnabled", e.target.checked)} />Newsletter signup enabled</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.flashSaleEnabled ?? false} onChange={(e) => set("flashSaleEnabled", e.target.checked)} />Flash sale enabled</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.freeReturnShipping ?? false} onChange={(e) => set("freeReturnShipping", e.target.checked)} />Free return shipping</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={form.efrisEnabled ?? false} onChange={(e) => set("efrisEnabled", e.target.checked)} />EFRIS tax invoicing enabled</label>
           </div>
         </section>
 

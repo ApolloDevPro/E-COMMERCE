@@ -84,6 +84,8 @@ export function toRefundView(refund: RefundWithRelations) {
     reason: refund.reason,
     status: refund.status,
     destination: refund.destination,
+    otpVerifiedAt: refund.otpVerifiedAt,
+    destinationVerifiedAt: refund.destinationVerifiedAt,
     decisionNote: refund.decisionNote,
     processedAt: refund.processedAt,
     createdAt: refund.createdAt,
@@ -216,6 +218,13 @@ export async function decideRefund(input: {
   if (existing.status === "REQUESTED") {
     throw new AppError("Approve the refund before processing it", 409, "REFUND_NOT_APPROVED");
   }
+  if (existing.order.userId && !existing.destinationVerifiedAt) {
+    throw new AppError(
+      "Ask the customer to verify the refund destination with the OTP sent to their email before processing the refund.",
+      409,
+      "REFUND_DESTINATION_UNVERIFIED",
+    );
+  }
   const result = await prisma.$transaction(async (tx) => {
     const order = await tx.order.findUniqueOrThrow({ where: { id: existing.orderId } });
     if (order.status === "REFUNDED") {
@@ -294,4 +303,115 @@ export async function decideRefund(input: {
     data: { orderId: existing.orderId, refundId: result.id },
   });
   return toRefundView(result);
+}
+
+// ---------------------------------------------------------------- Refund destination verification (OTP)
+
+const otpRefundInclude = {
+  order: {
+    select: {
+      id: true,
+      orderNumber: true,
+      userId: true,
+      isGuest: true,
+      email: true,
+      phone: true,
+      customerName: true,
+      currency: true,
+    },
+  },
+} satisfies Prisma.RefundInclude;
+
+async function loadRefundForOtp(refundId: string) {
+  const refund = await prisma.refund.findUnique({
+    where: { id: refundId },
+    include: otpRefundInclude,
+  });
+  if (!refund) throw new AppError("Refund not found", 404, "REFUND_NOT_FOUND");
+  return refund;
+}
+
+function assertOwnsRefund(
+  order: { userId: string | null; email: string },
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const owns = actor.userId
+    ? order.userId === actor.userId
+    : Boolean(
+        actor.guestEmail &&
+          order.userId === null &&
+          order.email.toLowerCase() === actor.guestEmail.toLowerCase(),
+      );
+  if (!owns) throw new AppError("Refund not found", 404, "REFUND_NOT_FOUND");
+}
+
+function maskEmail(email: string): string {
+  const [name, domain] = email.split("@");
+  if (!domain) return "***";
+  const visible = name.slice(0, Math.min(2, name.length));
+  return `${visible}${"*".repeat(Math.max(2, name.length - visible.length))}@${domain}`;
+}
+
+export async function sendRefundVerificationOtp(
+  refundId: string,
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const refund = await loadRefundForOtp(refundId);
+  assertOwnsRefund(refund.order, actor);
+  if (refund.destinationVerifiedAt) {
+    return { alreadyVerified: true, destination: refund.destination, maskedEmail: maskEmail(refund.order.email) };
+  }
+  const { issueOtp, devOtpPayload } = await import("@/lib/services/otp");
+  const issued = await issueOtp({
+    userId: refund.order.userId,
+    identifier: refund.order.email,
+    purpose: "REFUND_VERIFY",
+    channel: "email",
+  });
+  await writeAudit({
+    userId: actor.userId ?? undefined,
+    action: "refund_otp_sent",
+    entityType: "Refund",
+    entityId: refundId,
+    metadata: { reference: refund.reference },
+  });
+  return {
+    sent: true,
+    destination: refund.destination,
+    maskedEmail: maskEmail(refund.order.email),
+    expiresAt: issued.expiresAt,
+    ...devOtpPayload(issued),
+  };
+}
+
+export async function verifyRefundDestinationOtp(
+  refundId: string,
+  input: { code?: string | null; token?: string | null },
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const refund = await loadRefundForOtp(refundId);
+  assertOwnsRefund(refund.order, actor);
+  if (refund.destinationVerifiedAt) {
+    return { verified: true, destination: refund.destination };
+  }
+  const { verifyOtp } = await import("@/lib/services/otp");
+  await verifyOtp({
+    identifier: refund.order.email,
+    purposes: ["REFUND_VERIFY"],
+    code: input.code ?? undefined,
+    token: input.token ?? undefined,
+  });
+  const now = new Date();
+  await prisma.refund.update({
+    where: { id: refundId },
+    data: { otpVerifiedAt: now, destinationVerifiedAt: now },
+  });
+  await writeAudit({
+    userId: actor.userId ?? undefined,
+    action: "refund_destination_verified",
+    entityType: "Refund",
+    entityId: refundId,
+    metadata: { reference: refund.reference },
+  });
+  return { verified: true, destination: refund.destination };
 }

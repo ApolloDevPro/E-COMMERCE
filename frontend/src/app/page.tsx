@@ -1,7 +1,9 @@
 import Link from "next/link";
 import CategoryShelf from "@/components/CategoryShelf";
+import FlashSaleSection from "@/components/FlashSaleSection";
 import HeroCarousel from "@/components/HeroCarousel";
 import ProductShelf from "@/components/ProductShelf";
+import RecentlyViewed from "@/components/RecentlyViewed";
 import { serverApiSafe } from "@/lib/server-api";
 import type { HeroResponse, HomepageData } from "@/lib/types";
 
@@ -48,6 +50,14 @@ export default async function HomePage() {
 
       <CategoryShelf categories={data.categories.tree} />
 
+      {data.flashSale && data.flashSale.products.length > 0 && (
+        <FlashSaleSection
+          title={data.flashSale.title}
+          endsAt={data.flashSale.endsAt}
+          products={data.flashSale.products}
+        />
+      )}
+
       <ProductShelf
         title="Featured products"
         subtitle="Hand-picked by our team"
@@ -60,12 +70,28 @@ export default async function HomePage() {
         products={data.discounted}
         href="/deals"
       />
+      {data.popular && data.popular.length > 0 && (
+        <ProductShelf
+          title="Popular right now"
+          subtitle="Most shopped products this season"
+          products={data.popular}
+          href="/shop?sort=popular"
+        />
+      )}
       <ProductShelf
         title="Best sellers"
         subtitle="What shoppers are buying most"
         products={data.bestSellers}
         href="/best-sellers"
       />
+      {data.recommended && data.recommended.length > 0 && (
+        <ProductShelf
+          title="Recommended for you"
+          subtitle="Top-rated picks from our catalogue"
+          products={data.recommended}
+          href="/shop?sort=rating"
+        />
+      )}
       <ProductShelf
         title="New arrivals"
         subtitle="Fresh on ShopKart"
@@ -73,8 +99,10 @@ export default async function HomePage() {
         href="/new-arrivals"
       />
 
+      <RecentlyViewed />
+
       {data.brands.length > 0 && (
-        <section className="full-bleed mt-10">
+        <section className="mt-10">
           <h2 className="mb-3 text-lg font-bold text-slate-900 sm:text-xl">Shop by brand</h2>
           <div className="flex flex-wrap gap-2">
             {data.brands.map((brand) => (

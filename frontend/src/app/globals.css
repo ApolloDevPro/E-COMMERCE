@@ -113,10 +113,16 @@ body {
   }
 }
 
-/* Horizontal product shelf: 6 visible on desktop, swipeable on mobile */
+/* Horizontal product shelf: each row is responsive and scrolls horizontally to show more products */
+.product-shelf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .product-shelf-track {
-  --shelf-visible: 2.15;
-  --shelf-gap: 12px;
+  --shelf-visible: 2;
+  --shelf-gap: 8px;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: calc(
@@ -142,19 +148,42 @@ body {
 }
 
 @media (min-width: 640px) {
+  .product-shelf-rows {
+    gap: 10px;
+  }
+
   .product-shelf-track {
-    --shelf-visible: 3.15;
+    --shelf-visible: 3;
+    --shelf-gap: 10px;
   }
 }
 
 @media (min-width: 768px) {
+  .product-shelf-rows {
+    gap: 12px;
+  }
+
   .product-shelf-track {
-    --shelf-visible: 4.15;
+    --shelf-visible: 4;
+    --shelf-gap: 12px;
   }
 }
 
 @media (min-width: 1024px) {
   .product-shelf-track {
+    --shelf-visible: 5;
+  }
+}
+
+@media (min-width: 1280px) {
+  .product-shelf-track {
     --shelf-visible: 6;
+  }
+}
+
+@media (min-width: 1536px) {
+  .product-shelf-section {
+    width: min(calc(100vw - 8rem), 1440px);
+    margin-left: calc(50% - min(50vw - 4rem, 720px));
   }
 }

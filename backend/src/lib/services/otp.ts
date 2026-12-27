@@ -29,6 +29,7 @@ const PURPOSE_LABELS: Record<OtpPurpose, string> = {
   EMAIL_CHANGE: "confirm your new email address",
   PHONE_CHANGE: "confirm your new phone number",
   GUEST_ORDER_ACCESS: "access your guest order",
+  REFUND_VERIFY: "verify your refund destination",
 };
 
 export async function issueOtp(input: {

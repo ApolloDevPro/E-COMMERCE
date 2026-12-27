@@ -1,4 +1,4 @@
-import type { OtpPurpose } from "@prisma/client";
+﻿import type { OtpPurpose } from "@prisma/client";
 
 const APP_NAME = "ShopKart";
 const BASE_URL = process.env.APP_URL ?? "http://localhost:3001";
@@ -20,6 +20,7 @@ const PURPOSE_ACTION: Record<OtpPurpose, string> = {
   EMAIL_CHANGE: "confirm your new email address",
   PHONE_CHANGE: "confirm your new phone number",
   GUEST_ORDER_ACCESS: "access your guest order",
+  REFUND_VERIFY: "verify your refund destination",
 };
 
 export function buildOtpEmail(ctx: OtpMessageContext): {
@@ -57,3 +58,4 @@ export function buildOtpSms(ctx: OtpMessageContext): string {
   const action = PURPOSE_ACTION[ctx.purpose];
   return `${ctx.code} is your ${APP_NAME} code to ${action}. Expires in ${ctx.expiresMinutes} min. Do not share.`;
 }
+

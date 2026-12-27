@@ -69,6 +69,7 @@ export type CartItemView = {
   id: string;
   state: "ACTIVE" | "SAVED_FOR_LATER";
   productId: string;
+  categoryId: string;
   productName: string;
   productSlug: string;
   variantId: string;
@@ -112,10 +113,17 @@ export type CouponValidation = {
   id: string | null;
 };
 
+export type CouponLineContext = {
+  productId: string;
+  categoryId: string;
+  lineTotal: number;
+};
+
 export async function validateCoupon(
   codeInput: string,
   subtotal: number,
   userId?: string | null,
+  items?: CouponLineContext[],
 ): Promise<CouponValidation> {
   const code = codeInput.trim().toUpperCase();
   const invalid = (message: string): CouponValidation => ({
@@ -149,6 +157,36 @@ export async function validateCoupon(
       return invalid("You have already used this coupon the maximum number of times");
     }
   }
+  if (coupon.allowedUserIds.length > 0) {
+    if (!userId || !coupon.allowedUserIds.includes(userId)) {
+      return invalid("This coupon is reserved for selected customers");
+    }
+  }
+  if (coupon.firstOrderOnly) {
+    if (!userId) return invalid("This coupon is only available to signed-in customers on their first order");
+    const previousOrders = await prisma.order.count({
+      where: { userId, status: { notIn: ["CANCELLED"] } },
+    });
+    if (previousOrders > 0) return invalid("This coupon is only valid on your first order");
+  }
+  const hasProductScope = coupon.applicableProductIds.length > 0;
+  const hasCategoryScope = coupon.applicableCategoryIds.length > 0;
+  let applicableSubtotal: number | null = null;
+  if (hasProductScope || hasCategoryScope) {
+    if (!items || items.length === 0) {
+      return invalid("This coupon applies only to specific products or categories");
+    }
+    const eligible = items.filter(
+      (line) =>
+        (hasProductScope && coupon.applicableProductIds.includes(line.productId)) ||
+        (hasCategoryScope && coupon.applicableCategoryIds.includes(line.categoryId)),
+    );
+    const eligibleTotal = eligible.reduce((sum, line) => sum + line.lineTotal, 0);
+    if (eligibleTotal <= 0) {
+      return invalid("This coupon does not apply to the items in your cart");
+    }
+    applicableSubtotal = Math.min(subtotal, eligibleTotal);
+  }
   return {
     valid: true,
     message: null,
@@ -159,6 +197,7 @@ export async function validateCoupon(
       value: Number(coupon.value),
       minSubtotal,
       maxDiscount: coupon.maxDiscount ? Number(coupon.maxDiscount) : null,
+      applicableSubtotal,
     },
   };
 }
@@ -184,6 +223,7 @@ function buildItemView(item: CartItemWithVariant): CartItemView {
     id: item.id,
     state: item.state,
     productId: product.id,
+    categoryId: product.categoryId,
     productName: product.name,
     productSlug: product.slug,
     variantId: variant.id,
@@ -246,7 +286,18 @@ async function buildCartView(cart: CartWithItems | null, owner: CartOwner): Prom
   let appliedCoupon: CouponRule | null = null;
   let couponMessage: string | null = null;
   if (cart.couponCode) {
-    const validation = await validateCoupon(cart.couponCode, subtotal, owner.userId);
+    const validation = await validateCoupon(
+      cart.couponCode,
+      subtotal,
+      owner.userId,
+      active
+        .filter((v) => v.available)
+        .map((v) => ({
+          productId: v.productId,
+          categoryId: v.categoryId,
+          lineTotal: roundMoney(v.unitPrice * v.quantity),
+        })),
+    );
     if (validation.valid && validation.coupon) {
       appliedCoupon = validation.coupon;
       coupon = { code: cart.couponCode, valid: true, message: null };
@@ -508,7 +559,18 @@ export async function applyCoupon(owner: CartOwner, codeInput: string): Promise<
   if (view.items.length === 0) {
     throw new AppError("Add an item to your cart before applying a coupon", 422, "CART_EMPTY");
   }
-  const validation = await validateCoupon(codeInput, view.summary.subtotal, owner.userId);
+  const validation = await validateCoupon(
+    codeInput,
+    view.summary.subtotal,
+    owner.userId,
+    view.items
+      .filter((v) => v.available)
+      .map((v) => ({
+        productId: v.productId,
+        categoryId: v.categoryId,
+        lineTotal: roundMoney(v.unitPrice * v.quantity),
+      })),
+  );
   if (!validation.valid || !validation.coupon) {
     throw new AppError(
       validation.message ?? "This coupon code is not valid",

@@ -83,6 +83,12 @@ export type OrderReturnRequest = {
   inspectedNote: string | null;
   receivedAt: string | null;
   createdAt: string;
+  preferredMethod?: "DROP_OFF" | "PICKUP";
+  scheduledAt?: string | null;
+  returnShippingCost?: number;
+  appealDecision?: string | null;
+  appealNote?: string | null;
+  canAppeal?: boolean;
   items: Array<{
     id: string;
     orderItemId: string;
@@ -100,6 +106,7 @@ export type OrderRefundView = {
   reason: string;
   destination: string;
   decisionNote: string | null;
+  destinationVerifiedAt?: string | null;
   processedAt: string | null;
   createdAt: string;
 };
@@ -159,6 +166,14 @@ export type OrderView = {
   canRequestReturn: boolean;
   returnEligibleReason: string | null;
   canCancel: boolean;
+  canRequestCancellation?: boolean;
+  cancellation?: {
+    requestedAt: string | null;
+    reason: string | null;
+    status: string | null;
+    decisionNote: string | null;
+  };
+  taxInvoiceNumber?: string | null;
   payments: PaymentView[];
   statusHistory: Array<{
     id: string;
@@ -314,6 +329,12 @@ export type ReturnView = {
   decisionNote: string | null;
   inspectedNote: string | null;
   receivedAt: string | null;
+  preferredMethod?: "DROP_OFF" | "PICKUP";
+  scheduledAt?: string | null;
+  returnShippingCost?: number;
+  appealDecision?: string | null;
+  appealNote?: string | null;
+  canAppeal?: boolean;
   createdAt: string;
   updatedAt: string;
   items: Array<{
@@ -351,6 +372,8 @@ export type RefundAdminView = {
   status: RefundStatusValue;
   destination: string;
   decisionNote: string | null;
+  destinationVerifiedAt?: string | null;
+  otpVerifiedAt?: string | null;
   processedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -418,6 +441,15 @@ export type ShipmentAdmin = {
   estimatedDeliveryAt: string | null;
   deliveredAt: string | null;
   proofNote: string | null;
+  maxAttempts?: number;
+  proofPhotoUrl?: string | null;
+  proofSignature?: string | null;
+  hasProofCode?: boolean;
+  codCollected?: number | null;
+  codHandoverAt?: string | null;
+  codHandoverBy?: string | null;
+  codShortfall?: number | null;
+  codShortfallNote?: string | null;
   createdAt: string;
   rider: {
     id: string;
@@ -515,6 +547,8 @@ export type NotificationItem = {
 
 export type ReportData = {
   range: { from: string; to: string; fromDate: string; toDate: string };
+  period?: "daily" | "weekly" | "monthly" | "annual";
+  series?: Array<{ label: string; orders: number; grossSales: number; netRevenue: number }>;
   summary: {
     totalOrders: number;
     salesOrders: number;

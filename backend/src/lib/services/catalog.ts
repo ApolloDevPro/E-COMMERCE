@@ -85,6 +85,58 @@ export const productQuerySchema = z.object({
 
 export type ProductQuery = z.infer<typeof productQuerySchema>;
 
+/** Damerau-free Levenshtein distance used for lightweight typo tolerance. */
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+function tokenMatchesTypo(token: string, candidate: string): boolean {
+  if (token.length < 3) return candidate.includes(token);
+  if (candidate.includes(token)) return true;
+  const maxDistance = token.length <= 5 ? 1 : 2;
+  if (candidate.startsWith(token.slice(0, 2)) && editDistance(token, candidate.slice(0, token.length)) <= maxDistance) {
+    return true;
+  }
+  const words = candidate.split(/[^a-z0-9]+/i).filter(Boolean);
+  return words.some((word) => editDistance(token, word) <= maxDistance);
+}
+
+async function fuzzyProductIds(q: string): Promise<string[]> {
+  const tokens = q
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .filter((t) => t.length >= 3);
+  if (tokens.length === 0) return [];
+  const candidates = await prisma.product.findMany({
+    where: { status: "ACTIVE" },
+    select: { id: true, name: true, sku: true },
+    take: 400,
+  });
+  const ids: string[] = [];
+  for (const p of candidates) {
+    const haystack = `${p.name} ${p.sku}`.toLowerCase();
+    if (tokens.every((token) => tokenMatchesTypo(token, haystack))) {
+      ids.push(p.id);
+      if (ids.length >= 60) break;
+    }
+  }
+  return ids;
+}
+
 function splitList(value?: string): string[] {
   if (!value) return [];
   return value
@@ -142,6 +194,7 @@ export async function buildProductWhere(
 
   if (query.q) {
     const contains = { contains: query.q, mode: Prisma.QueryMode.insensitive } as const;
+    const fuzzyIds = await fuzzyProductIds(query.q);
     and.push({
       OR: [
         { name: contains },
@@ -149,6 +202,7 @@ export async function buildProductWhere(
         { description: contains },
         { brand: { name: contains } },
         { category: { name: contains } },
+        ...(fuzzyIds.length > 0 ? [{ id: { in: fuzzyIds } }] : []),
       ],
     });
   }
@@ -320,13 +374,13 @@ const detailInclude = {
   variants: { orderBy: { id: "asc" as const } },
   reviews: {
     where: { status: "APPROVED" as const },
-    orderBy: { createdAt: "desc" as const },
-    take: 20,
+    orderBy: [{ helpfulCount: "desc" as const }, { createdAt: "desc" as const }],
+    take: 50,
     include: { user: { select: { fullName: true } } },
   },
 } satisfies Prisma.ProductInclude;
 
-export async function getProductBySlug(slug: string, options?: { admin?: boolean }) {
+export async function getProductBySlug(slug: string, options?: { admin?: boolean; viewerId?: string }) {
   const product = await prisma.product.findUnique({
     where: { slug },
     include: detailInclude,
@@ -358,6 +412,14 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
   const price = Number(product.price);
   const discountPrice = product.discountPrice ? Number(product.discountPrice) : null;
   const currentPrice = Number(product.currentPrice);
+  const helpfulIds = new Set<string>();
+  if (options?.viewerId && product.reviews.length > 0) {
+    const votes = await prisma.reviewHelpful.findMany({
+      where: { userId: options.viewerId, reviewId: { in: product.reviews.map((r) => r.id) } },
+      select: { reviewId: true },
+    });
+    for (const vote of votes) helpfulIds.add(vote.reviewId);
+  }
   const baseStock = product.variants
     .filter((v) => v.isActive)
     .reduce((sum, v) => sum + v.stockQuantity, 0);
@@ -368,6 +430,8 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
     slug: product.slug,
     sku: product.sku,
     description: product.description,
+    metaTitle: product.metaTitle,
+    metaDescription: product.metaDescription,
     price,
     discountPrice,
     currentPrice,
@@ -412,6 +476,13 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
       title: r.title,
       body: r.body,
       author: r.user.fullName,
+      images: r.images,
+      videos: r.videos,
+      helpfulCount: r.helpfulCount,
+      helpfulByMe: helpfulIds.has(r.id),
+      verifiedPurchase: r.verifiedPurchase,
+      adminReply: r.adminReply,
+      adminRepliedAt: r.adminRepliedAt,
       createdAt: r.createdAt,
     })),
     related: related.map(serializeProductCard),
@@ -424,33 +495,68 @@ export async function getHomepageSections() {
   const active = { status: "ACTIVE" as const };
 
   // Fetch featured first so we can exclude those IDs from the other sections.
-  const featured = await prisma.product.findMany({
+  const featuredFlagged = await prisma.product.findMany({
     where: { ...active, isFeatured: true },
     include: listInclude,
     orderBy: [{ createdAt: "desc" }],
-    take: 12,
+    take: 24,
   });
-  const featuredIds = featured.map((p) => p.id);
+  const featuredIds = featuredFlagged.map((p) => p.id);
   const notFeatured = featuredIds.length > 0 ? { id: { notIn: featuredIds } } : {};
+  const featured =
+    featuredFlagged.length >= 24
+      ? featuredFlagged
+      : [
+          ...featuredFlagged,
+          ...(await prisma.product.findMany({
+            where: { ...active, ...notFeatured },
+            include: listInclude,
+            orderBy: [{ salesCount: "desc" }, { createdAt: "desc" }],
+            take: 24 - featuredFlagged.length,
+          })),
+        ];
 
-  const [newArrivals, bestSellers, discounted, categories, brands] = await Promise.all([
+  const [
+    newArrivals,
+    bestSellers,
+    discounted,
+    popular,
+    recommended,
+    categories,
+    brands,
+    testimonials,
+    faqs,
+    settings,
+  ] = await Promise.all([
     prisma.product.findMany({
-      where: { ...active, ...notFeatured },
+      where: active,
       include: listInclude,
       orderBy: { createdAt: "desc" },
-      take: 12,
+      take: 24,
     }),
     prisma.product.findMany({
-      where: { ...active, ...notFeatured },
+      where: active,
       include: listInclude,
       orderBy: { salesCount: "desc" },
-      take: 12,
+      take: 24,
     }),
     prisma.product.findMany({
       where: { ...active, discountPrice: { not: null } },
       include: listInclude,
-      orderBy: { createdAt: "desc" },
-      take: 12,
+      orderBy: [{ discountPrice: "asc" }, { createdAt: "desc" }],
+      take: 24,
+    }),
+    prisma.product.findMany({
+      where: active,
+      include: listInclude,
+      orderBy: [{ viewCount: "desc" }, { ratingAvg: "desc" }, { createdAt: "desc" }],
+      take: 24,
+    }),
+    prisma.product.findMany({
+      where: active,
+      include: listInclude,
+      orderBy: [{ ratingAvg: "desc" }, { ratingCount: "desc" }, { salesCount: "desc" }],
+      take: 24,
     }),
     listCategoriesPublic(),
     prisma.brand.findMany({
@@ -459,6 +565,22 @@ export async function getHomepageSections() {
         _count: { select: { products: { where: { status: "ACTIVE" } } } },
       },
     }),
+    prisma.review.findMany({
+      where: { status: "APPROVED", rating: { gte: 4 } },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      include: {
+        user: { select: { fullName: true } },
+        product: { select: { name: true, slug: true } },
+      },
+    }),
+    prisma.faq.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      take: 8,
+      select: { id: true, question: true, answer: true, category: true },
+    }),
+    import("@/lib/services/settings").then((m) => m.getSettings()).catch(() => null),
   ]);
 
   return {
@@ -466,6 +588,23 @@ export async function getHomepageSections() {
     newArrivals: newArrivals.map(serializeProductCard),
     bestSellers: bestSellers.map(serializeProductCard),
     discounted: discounted.map(serializeProductCard),
+    popular: popular.map(serializeProductCard),
+    recommended: recommended.map(serializeProductCard),
+    flashSale:
+      settings?.flashSaleEnabled && settings.flashSaleEndsAt
+        ? { title: settings.flashSaleTitle, endsAt: settings.flashSaleEndsAt, products: discounted.map(serializeProductCard) }
+        : null,
+    testimonials: testimonials.map((r) => ({
+      id: r.id,
+      rating: r.rating,
+      title: r.title,
+      body: r.body,
+      author: r.user.fullName,
+      productName: r.product.name,
+      productSlug: r.product.slug,
+      createdAt: r.createdAt,
+    })),
+    faqs,
     categories: categories,
     brands: brands.map((b) => ({
       id: b.id,
@@ -523,6 +662,8 @@ export const categorySchema = z.object({
   name: z.string().trim().min(2).max(80),
   slug: slugSchema.optional(),
   imageUrl: z.union([z.literal(""), z.string().trim().url().max(500)]).optional(),
+  metaTitle: z.string().trim().max(180).nullable().optional(),
+  metaDescription: z.string().trim().max(320).nullable().optional(),
   parentId: z.string().trim().nullable().optional(),
   sortOrder: z.coerce.number().int().min(0).max(10000).optional(),
 });
@@ -540,6 +681,8 @@ export async function createCategory(input: z.infer<typeof categorySchema>) {
       name: input.name,
       slug,
       imageUrl: input.imageUrl || null,
+      metaTitle: input.metaTitle || null,
+      metaDescription: input.metaDescription || null,
       parentId: input.parentId || null,
       sortOrder: input.sortOrder ?? 0,
     },
@@ -581,6 +724,10 @@ export async function updateCategory(id: string, input: z.infer<typeof categoryU
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.slug !== undefined ? { slug: input.slug } : {}),
       ...(input.imageUrl !== undefined ? { imageUrl: input.imageUrl || null } : {}),
+      ...(input.metaTitle !== undefined ? { metaTitle: input.metaTitle || null } : {}),
+      ...(input.metaDescription !== undefined
+        ? { metaDescription: input.metaDescription || null }
+        : {}),
       ...(input.parentId !== undefined ? { parentId: input.parentId || null } : {}),
       ...(input.sortOrder !== undefined ? { sortOrder: input.sortOrder } : {}),
     },
@@ -720,6 +867,8 @@ export const productCreateSchema = z.object({
   slug: slugSchema.optional(),
   sku: z.string().trim().min(2).max(60),
   description: z.string().trim().min(10, "Describe the product for shoppers").max(5000),
+  metaTitle: z.string().trim().max(180).nullable().optional(),
+  metaDescription: z.string().trim().max(320).nullable().optional(),
   categoryId: z.string().trim().min(1),
   brandId: z.string().trim().nullable().optional(),
   price: z.coerce.number().positive().max(1_000_000_000),
@@ -798,6 +947,8 @@ export async function createProduct(input: z.infer<typeof productCreateSchema>) 
       slug,
       sku,
       description: input.description,
+      metaTitle: input.metaTitle || null,
+      metaDescription: input.metaDescription || null,
       categoryId: input.categoryId,
       brandId: input.brandId || null,
       price: input.price,
@@ -877,6 +1028,8 @@ export async function updateProduct(id: string, input: z.infer<typeof productUpd
   if (input.slug !== undefined) data.slug = input.slug;
   if (input.sku !== undefined) data.sku = input.sku.toUpperCase();
   if (input.description !== undefined) data.description = input.description;
+  if (input.metaTitle !== undefined) data.metaTitle = input.metaTitle || null;
+  if (input.metaDescription !== undefined) data.metaDescription = input.metaDescription || null;
   if (input.categoryId !== undefined) data.category = { connect: { id: input.categoryId } };
   if (input.brandId !== undefined) {
     data.brand = input.brandId ? { connect: { id: input.brandId } } : { disconnect: true };
@@ -965,6 +1118,20 @@ export async function updateProduct(id: string, input: z.infer<typeof productUpd
     });
   });
   invalidateCatalogCache();
+  const oldPrice = Number(existing.currentPrice);
+  const newPrice = Number(updated.currentPrice);
+  if (newPrice < oldPrice) {
+    const { notifyWishlistPriceDrop } = await import("@/lib/services/wishlist");
+    notifyWishlistPriceDrop(id, oldPrice, newPrice).catch(() => undefined);
+  }
+  for (const variant of input.variants ?? []) {
+    if (!variant.id || variant.stockQuantity === undefined) continue;
+    const before = existing.variants.find((v) => v.id === variant.id)?.stockQuantity ?? 0;
+    if (before <= 0 && variant.stockQuantity > 0) {
+      const { notifyWishlistBackInStock } = await import("@/lib/services/wishlist");
+      notifyWishlistBackInStock(variant.id).catch(() => undefined);
+    }
+  }
   return updated;
 }
 
@@ -1020,5 +1187,18 @@ export async function searchSuggestions(q: string) {
       take: 4,
     }),
   ]);
-  return { products, categories, brands };
+  let productsOut = products;
+  if (products.length < 4) {
+    const fuzzyIds = await fuzzyProductIds(term);
+    if (fuzzyIds.length > 0) {
+      const fuzzyProducts = await prisma.product.findMany({
+        where: { id: { in: fuzzyIds.slice(0, 8) }, status: "ACTIVE" },
+        select: { name: true, slug: true, sku: true },
+        take: 8,
+      });
+      const seen = new Set(products.map((p) => p.slug));
+      productsOut = [...products, ...fuzzyProducts.filter((p) => !seen.has(p.slug))].slice(0, 8);
+    }
+  }
+  return { products: productsOut, categories, brands };
 }

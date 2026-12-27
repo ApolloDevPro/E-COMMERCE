@@ -16,49 +16,54 @@ export default function ProductShelf({
   products: ProductCardData[];
   href: string;
 }) {
-  const trackRef = useRef<HTMLDivElement>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [canPrev, setCanPrev] = useState(false);
   const [canNext, setCanNext] = useState(false);
 
   const syncArrows = useCallback(() => {
-    const el = trackRef.current;
-    if (!el) return;
-    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-    setCanPrev(el.scrollLeft > 2);
-    setCanNext(maxScroll > 2 && el.scrollLeft < maxScroll - 2);
+    const rows = rowRefs.current.filter((el): el is HTMLDivElement => el !== null);
+    if (rows.length === 0) return;
+    setCanPrev(rows.some((el) => el.scrollLeft > 2));
+    setCanNext(rows.some((el) => el.scrollWidth - el.clientWidth - el.scrollLeft > 2));
   }, []);
 
   useEffect(() => {
     syncArrows();
-    const el = trackRef.current;
-    if (!el) return;
+    const rows = rowRefs.current.filter((el): el is HTMLDivElement => el !== null);
+    if (rows.length === 0) return;
 
     const onScroll = () => syncArrows();
-    el.addEventListener("scroll", onScroll, { passive: true });
+    rows.forEach((el) => el.addEventListener("scroll", onScroll, { passive: true }));
 
     const observer =
       typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncArrows) : null;
-    observer?.observe(el);
+    rows.forEach((el) => observer?.observe(el));
 
     return () => {
-      el.removeEventListener("scroll", onScroll);
+      rows.forEach((el) => el.removeEventListener("scroll", onScroll));
       observer?.disconnect();
     };
   }, [syncArrows, products.length]);
 
   const scrollByPage = (direction: -1 | 1) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const step = Math.max(el.clientWidth * 0.96, 220);
-    el.scrollBy({ left: direction * step, behavior: "smooth" });
+    rowRefs.current.forEach((el) => {
+      if (!el) return;
+      const step = Math.max(el.clientWidth * 0.96, 220);
+      el.scrollBy({ left: direction * step, behavior: "smooth" });
+    });
   };
 
   if (products.length === 0) return null;
 
+  const rows = [
+    products.filter((_, index) => index % 2 === 0),
+    products.filter((_, index) => index % 2 === 1),
+  ].filter((row) => row.length > 0);
+
   return (
-    <section className="full-bleed mt-8" aria-label={title}>
-      <div className="mb-3 flex items-end justify-between gap-4">
-        <div>
+    <section className="full-bleed product-shelf-section mt-8" aria-label={title}>
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+        <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-900 sm:text-xl">{title}</h2>
           {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
         </div>
@@ -114,26 +119,33 @@ export default function ProductShelf({
           </svg>
         </button>
 
-        {/* Horizontal scroll-snap track: 2.15 mobile, 3.15 sm, 4.15 md, 6 desktop */}
-        <div
-          ref={trackRef}
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight") {
-              e.preventDefault();
-              scrollByPage(1);
-            } else if (e.key === "ArrowLeft") {
-              e.preventDefault();
-              scrollByPage(-1);
-            }
-          }}
-          className="product-shelf-track"
-        >
-          {products.map((product) => (
-            <div key={product.id} className="product-shelf-item flex">
-              <div className="flex w-full [&>*]:w-full">
-                <ProductCard product={product} />
-              </div>
+        {/* Two horizontally scrolling rows: 2 cols mobile, 3 sm, 4 md, 5 lg, 6 xl+ */}
+        <div className="product-shelf-rows">
+          {rows.map((row, rowIndex) => (
+            <div
+              key={rowIndex}
+              ref={(el) => {
+                rowRefs.current[rowIndex] = el;
+              }}
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight") {
+                  e.preventDefault();
+                  scrollByPage(1);
+                } else if (e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  scrollByPage(-1);
+                }
+              }}
+              className="product-shelf-track"
+            >
+              {row.map((product) => (
+                <div key={product.id} className="product-shelf-item flex">
+                  <div className="flex w-full [&>*]:w-full">
+                    <ProductCard product={product} />
+                  </div>
+                </div>
+              ))}
             </div>
           ))}
         </div>

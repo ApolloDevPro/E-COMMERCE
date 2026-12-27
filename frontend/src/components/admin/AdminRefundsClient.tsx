@@ -183,6 +183,9 @@ export default function AdminRefundsClient({ initial }: { initial: RefundAdminVi
                 <td className="px-4 py-3 text-xs text-slate-600">
                   {r.destination}
                   <p className="text-[11px] text-slate-400">{r.paymentMethod.replaceAll("_", " ")}</p>
+                  <p className={`text-[11px] font-semibold ${r.destinationVerifiedAt ? "text-emerald-600" : "text-amber-600"}`}>
+                    {r.destinationVerifiedAt ? "Destination verified" : "Customer verification pending"}
+                  </p>
                 </td>
                 <td className="px-4 py-3">
                   <span className={`badge ${statusBadgeClass(r.status)}`}>{statusLabel(r.status)}</span>
@@ -219,9 +222,14 @@ export default function AdminRefundsClient({ initial }: { initial: RefundAdminVi
                       <>
                         <button
                           type="button"
-                          disabled={busyId === r.id}
+                          disabled={busyId === r.id || !r.destinationVerifiedAt}
+                          title={
+                            !r.destinationVerifiedAt
+                              ? "The customer must verify the refund destination with an OTP first"
+                              : undefined
+                          }
                           onClick={() => void decide(r, "process")}
-                          className="btn-primary px-2.5 py-1 text-xs"
+                          className="btn-primary px-2.5 py-1 text-xs disabled:opacity-50"
                         >
                           Mark processed
                         </button>

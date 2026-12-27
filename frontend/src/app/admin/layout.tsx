@@ -75,6 +75,9 @@ export default async function AdminLayout({
     ...(perms.includes("users:manage")
       ? ([
           { href: "/admin/users", label: "Users & Roles", icon: "users" },
+          ...(perms.includes("roles:manage")
+            ? ([{ href: "/admin/roles", label: "Roles", icon: "users" }] satisfies AdminNavItem[])
+            : []),
           { href: "/admin/audit-logs", label: "Audit Logs", icon: "audit" },
         ] satisfies AdminNavItem[])
       : []),

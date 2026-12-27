@@ -370,6 +370,58 @@ export default function AdminReturnsClient({
               {detail.inspectedNote && (
                 <p className="text-xs text-slate-600">Inspection note: {detail.inspectedNote}</p>
               )}
+              {detail.preferredMethod && (
+                <p className="text-xs text-slate-600">
+                  Return method: {detail.preferredMethod === "PICKUP" ? "Customer pickup requested" : "Customer drop-off"}
+                  {detail.scheduledAt ? ` · ${formatDate(detail.scheduledAt)}` : ""}
+                  {typeof detail.returnShippingCost === "number" && detail.returnShippingCost > 0
+                    ? ` · Shipping fee ${formatMoney(detail.returnShippingCost, detail.currency)}`
+                    : ""}
+                </p>
+              )}
+              {detail.appealDecision && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
+                  <p className="font-semibold text-amber-800">
+                    Customer appeal: {detail.appealDecision.replaceAll("_", " ")}
+                  </p>
+                  {detail.appealNote && <p className="mt-1 text-slate-600">Appeal reason: {detail.appealNote}</p>}
+                  {detail.appealDecision === "PENDING" && (
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() =>
+                          runAction(
+                            `/api/admin/returns/${detail.id}/appeal`,
+                            "PATCH",
+                            { action: "APPROVE", note: note || null },
+                            "Appeal approved.",
+                          )
+                        }
+                        className="btn-primary px-3 py-1.5 text-xs"
+                      >
+                        Approve appeal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionBusy}
+                        onClick={() => {
+                          if (!window.confirm("Reject this appeal?")) return;
+                          runAction(
+                            `/api/admin/returns/${detail.id}/appeal`,
+                            "PATCH",
+                            { action: "REJECT", note: note || null },
+                            "Appeal rejected.",
+                          );
+                        }}
+                        className="btn-secondary px-3 py-1.5 text-xs text-red-600"
+                      >
+                        Reject appeal
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {detail.refunds.length > 0 && (
                 <div className="text-xs">

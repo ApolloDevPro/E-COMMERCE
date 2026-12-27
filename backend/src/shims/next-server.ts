@@ -32,4 +32,11 @@ export class NextResponse extends Response {
     }
     return new NextResponse(JSON.stringify(data), { ...init, headers });
   }
+
+  static redirect(url: string | URL, init?: number | ResponseInit): NextResponse {
+    const status = typeof init === "number" ? init : (init?.status ?? 307);
+    const headers = new Headers(typeof init === "number" ? undefined : init?.headers);
+    headers.set("location", String(url));
+    return new NextResponse(null, { status, headers });
+  }
 }

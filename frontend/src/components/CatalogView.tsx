@@ -1,6 +1,6 @@
 import Link from "next/link";
 import CatalogFilters from "@/components/CatalogFilters";
-import ProductCard from "@/components/ProductCard";
+import CatalogGrid from "@/components/CatalogGrid";
 import { ServerApiError, serverApiPublic } from "@/lib/server-api";
 import type {
   BrandPublic,
@@ -160,11 +160,7 @@ export default async function CatalogView({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
-                {result.items.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
-              </div>
+              <CatalogGrid products={result.items} />
               {totalPages > 1 && (
                 <nav className="mt-6 flex flex-wrap items-center justify-center gap-1 sm:mt-8" aria-label="Pagination">
                   {result.pagination.hasPrevious && (

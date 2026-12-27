@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { config, TERMS_VERSION } from "@/lib/config";
 import { AppError } from "@/lib/http";
@@ -514,6 +515,18 @@ async function finishLogin(input: {
   });
   await audit({ userId: input.user.id, action: "login", ipAddress: ip ?? undefined });
 
+  if (flagReason) {
+    const { notify } = await import("@/lib/services/notifications");
+    await notify({
+      userId: input.user.id,
+      category: "security",
+      type: "SUSPICIOUS_LOGIN",
+      title: "New sign-in detected",
+      body: `We noticed a sign-in from an unfamiliar device or location (${flagReason}). If this wasn't you, change your password and sign out other devices immediately.`,
+      data: { ip, userAgent: ua, reason: flagReason },
+    }).catch(() => undefined);
+  }
+
   const access = await getAccessProfile(input.user.id);
   return {
     token: session.token,
@@ -969,6 +982,156 @@ export async function getCurrentSessionWithCookie(
 ): Promise<NextResponse> {
   setSessionCookie(response, token, expiresAt);
   return response;
+}
+
+export async function loginOrRegisterWithGoogle(
+  input: {
+    email: string;
+    fullName: string;
+    avatarUrl?: string | null;
+    rememberMe?: boolean;
+  },
+  request: Request,
+) {
+  const email = normalizeEmail(input.email);
+  const ip =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    request.headers.get("x-real-ip") ??
+    null;
+  const ua = request.headers.get("user-agent")?.slice(0, 500) ?? null;
+
+  let user = await prisma.user.findUnique({ where: { email } });
+
+  if (user) {
+    const access = await getAccessProfile(user.id);
+    const isStaff =
+      access.roles.some((role) => role !== "CUSTOMER") ||
+      access.permissions.length > 0;
+    if (isStaff) {
+      await prisma.loginHistory.create({
+        data: {
+          userId: user.id,
+          method: "OTP",
+          success: false,
+          flagged: true,
+          ipAddress: ip,
+          userAgent: ua,
+          reason: "Google sign-in blocked for admin/staff account",
+        },
+      });
+      await audit({
+        userId: user.id,
+        action: "google_login_blocked_staff",
+        entityType: "User",
+        entityId: user.id,
+        ipAddress: ip ?? undefined,
+      });
+      throw new AppError(
+        "Admin and staff accounts cannot sign in with Google. Please use your email and password.",
+        403,
+        "ADMIN_GOOGLE_DISABLED",
+      );
+    }
+
+    if (user.status === "SUSPENDED") {
+      throw new AppError(
+        "Your account has been suspended. Contact support for assistance.",
+        403,
+        "ACCOUNT_SUSPENDED",
+      );
+    }
+    if (user.status === "DELETED") {
+      throw new AppError("This account is no longer active.", 403, "ACCOUNT_DELETED");
+    }
+    if (user.status === "DELETION_REQUESTED") {
+      throw new AppError(
+        "This account is scheduled for deletion.",
+        403,
+        "ACCOUNT_DELETION_REQUESTED",
+      );
+    }
+
+    const updates: Prisma.UserUpdateInput = {};
+    if (!user.emailVerifiedAt) updates.emailVerifiedAt = new Date();
+    if (user.status === "PENDING_VERIFICATION") updates.status = "ACTIVE";
+    if (!user.avatarUrl && input.avatarUrl) updates.avatarUrl = input.avatarUrl;
+    if (Object.keys(updates).length > 0) {
+      user = await prisma.user.update({ where: { id: user.id }, data: updates });
+    }
+  } else {
+    const randomPassword = randomBytes(48).toString("base64url");
+    const passwordHash = await hashPassword(randomPassword);
+    const now = new Date();
+    user = await prisma.user.create({
+      data: {
+        fullName: input.fullName.trim().slice(0, 120) || email.split("@")[0],
+        email,
+        passwordHash,
+        avatarUrl: input.avatarUrl || null,
+        status: "ACTIVE",
+        emailVerifiedAt: now,
+        termsAcceptedAt: now,
+        termsVersion: TERMS_VERSION,
+        roles: {
+          create: { role: { connect: { code: "CUSTOMER" } } },
+        },
+      },
+    });
+    await audit({
+      userId: user.id,
+      action: "account_registered_google",
+      entityType: "User",
+      entityId: user.id,
+      ipAddress: ip ?? undefined,
+    });
+  }
+
+  const previous = await prisma.loginHistory.findFirst({
+    where: { userId: user.id, success: true },
+    orderBy: { occurredAt: "desc" },
+    select: { ipAddress: true, userAgent: true },
+  });
+  const flagReason = suspiciousLogin(previous, request);
+  const session = await createSession(user.id, {
+    rememberMe: input.rememberMe ?? true,
+    request,
+  });
+
+  await prisma.loginHistory.create({
+    data: {
+      userId: user.id,
+      method: "OTP",
+      success: true,
+      ipAddress: ip,
+      userAgent: ua,
+      flagged: Boolean(flagReason),
+      reason: flagReason ? `Google OAuth (${flagReason})` : "Google OAuth",
+    },
+  });
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      lastLoginAt: new Date(),
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+  });
+  await audit({
+    userId: user.id,
+    action: "login_google",
+    entityType: "User",
+    entityId: user.id,
+    ipAddress: ip ?? undefined,
+  });
+
+  const access = await getAccessProfile(user.id);
+  return {
+    token: session.token,
+    expiresAt: session.expiresAt,
+    user: toPublicUser(user, access),
+    flagged: Boolean(flagReason),
+    flagReason,
+  };
 }
 
 export async function currentSession() {

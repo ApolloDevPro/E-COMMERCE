@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { apiJson, ApiError } from "@/lib/api";
+import { apiJson, API_URL, ApiError } from "@/lib/api";
 import { formatDate, formatMoney } from "@/lib/format";
 import {
   statusBadgeClass,
@@ -68,10 +68,22 @@ export default function OrderDetailClient({
   const [cancelReason, setCancelReason] = useState("");
   const [showCancel, setShowCancel] = useState(false);
 
+  const [showCancelRequest, setShowCancelRequest] = useState(false);
+  const [cancelRequestReason, setCancelRequestReason] = useState("");
+
   const [showReturn, setShowReturn] = useState(false);
   const [returnQuantities, setReturnQuantities] = useState<Record<string, number>>({});
   const [returnReason, setReturnReason] = useState("");
   const [returnDescription, setReturnDescription] = useState("");
+  const [returnPreferredMethod, setReturnPreferredMethod] = useState<"DROP_OFF" | "PICKUP">("DROP_OFF");
+  const [returnScheduledAt, setReturnScheduledAt] = useState("");
+  const [returnEvidence, setReturnEvidence] = useState<string[]>([]);
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [appealingId, setAppealingId] = useState<string | null>(null);
+  const [appealReason, setAppealReason] = useState("");
+  const [refundOtpSent, setRefundOtpSent] = useState<Record<string, { maskedEmail: string; devOtp?: string }>>({});
+  const [refundOtpCode, setRefundOtpCode] = useState<Record<string, string>>({});
 
   async function refresh() {
     try {
@@ -155,6 +167,82 @@ export default function OrderDetailClient({
     }
   }
 
+  async function requestCancellation(event: FormEvent) {
+    event.preventDefault();
+    setBusy("cancel-request");
+    setError(null);
+    setMessage(null);
+    try {
+      await apiJson(`/api/orders/${order.orderNumber}/cancel-request`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: cancelRequestReason,
+          token: authed ? undefined : token,
+        }),
+      });
+      setMessage("Cancellation request submitted. Our team will review it shortly.");
+      setShowCancelRequest(false);
+      setCancelRequestReason("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not submit the cancellation request.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reorder() {
+    setReordering(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const query = authed ? "" : `?token=${encodeURIComponent(token ?? "")}`;
+      const result = await apiJson<{
+        addedCount: number;
+        skipped: Array<{ productName: string; reason: string }>;
+        message: string;
+      }>(`/api/orders/${order.orderNumber}/reorder${query}`, { method: "POST" });
+      setMessage(
+        result.skipped.length > 0
+          ? `${result.message} Skipped: ${result.skipped
+              .map((item) => `${item.productName} (${item.reason})`)
+              .join(", ")}`
+          : result.message,
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not reorder these items.");
+    } finally {
+      setReordering(false);
+    }
+  }
+
+  function receiptUrl() {
+    const base = `${API_URL}/api/orders/${encodeURIComponent(order.orderNumber)}/receipt`;
+    return authed ? base : `${base}?token=${encodeURIComponent(token ?? "")}`;
+  }
+
+  async function uploadEvidence(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingEvidence(true);
+    setError(null);
+    try {
+      for (const file of Array.from(files)) {
+        const form = new FormData();
+        form.append("file", file);
+        const result = await apiJson<{ url: string }>("/api/reviews/upload", {
+          method: "POST",
+          body: form,
+        });
+        setReturnEvidence((prev) => [...prev, result.url].slice(0, 5));
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not upload the evidence photo.");
+    } finally {
+      setUploadingEvidence(false);
+    }
+  }
+
   async function submitReturn(event: FormEvent) {
     event.preventDefault();
     setBusy("return");
@@ -176,6 +264,12 @@ export default function OrderDetailClient({
           orderId: order.id,
           reason: returnReason,
           description: returnDescription || null,
+          evidenceUrls: returnEvidence,
+          preferredMethod: returnPreferredMethod,
+          scheduledAt:
+            returnPreferredMethod === "PICKUP" && returnScheduledAt
+              ? new Date(returnScheduledAt).toISOString()
+              : null,
           items,
           guestToken: authed ? undefined : token,
         }),
@@ -185,9 +279,83 @@ export default function OrderDetailClient({
       setReturnQuantities({});
       setReturnReason("");
       setReturnDescription("");
+      setReturnEvidence([]);
+      setReturnPreferredMethod("DROP_OFF");
+      setReturnScheduledAt("");
       await refresh();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not submit the return request.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function submitAppeal(returnId: string) {
+    setBusy(`appeal-${returnId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiJson(`/api/returns/${returnId}/appeal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: appealReason, token: authed ? undefined : token }),
+      });
+      setMessage("Appeal submitted. Our team will review it.");
+      setAppealingId(null);
+      setAppealReason("");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not submit the appeal.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendRefundOtp(refundId: string) {
+    setBusy(`refund-otp-${refundId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      const query = authed ? "" : `?token=${encodeURIComponent(token ?? "")}`;
+      const result = await apiJson<{
+        alreadyVerified?: boolean;
+        maskedEmail: string;
+        devOtp?: string;
+      }>(`/api/refunds/${refundId}/otp${query}`, { method: "POST" });
+      if (result.alreadyVerified) {
+        setMessage("This refund destination is already verified.");
+        await refresh();
+        return;
+      }
+      setRefundOtpSent((prev) => ({
+        ...prev,
+        [refundId]: { maskedEmail: result.maskedEmail, devOtp: result.devOtp },
+      }));
+      setMessage(`Verification code sent to ${result.maskedEmail}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not send the verification code.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function verifyRefundOtp(refundId: string) {
+    setBusy(`refund-verify-${refundId}`);
+    setError(null);
+    setMessage(null);
+    try {
+      await apiJson(`/api/refunds/${refundId}/otp/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: refundOtpCode[refundId] ?? "",
+          token: authed ? undefined : token,
+        }),
+      });
+      setMessage("Refund destination verified.");
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not verify the code.");
     } finally {
       setBusy(null);
     }
@@ -236,6 +404,22 @@ export default function OrderDetailClient({
           <span className={`badge ${statusBadgeClass(order.paymentStatus)}`}>
             Payment: {statusLabel(order.paymentStatus)}
           </span>
+          <a
+            href={receiptUrl()}
+            target="_blank"
+            rel="noreferrer"
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            Download receipt
+          </a>
+          <button
+            type="button"
+            disabled={reordering}
+            onClick={() => void reorder()}
+            className="btn-secondary px-3 py-1.5 text-xs"
+          >
+            {reordering ? "Adding..." : "Reorder"}
+          </button>
         </div>
       </div>
 
@@ -374,8 +558,23 @@ export default function OrderDetailClient({
                     <p className="mt-1 text-xs text-slate-500">
                       {r.items.map((i) => `${i.productName} × ${i.quantity}`).join(", ")}
                     </p>
+                    {r.preferredMethod && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        Return method: {r.preferredMethod === "PICKUP" ? "Pickup" : "Drop off"}
+                        {r.scheduledAt ? ` · ${formatDate(r.scheduledAt)}` : ""}
+                        {typeof r.returnShippingCost === "number" && r.returnShippingCost > 0
+                          ? ` · Return shipping ${formatMoney(r.returnShippingCost, currency)}`
+                          : ""}
+                      </p>
+                    )}
                     {r.decisionNote && (
                       <p className="mt-1 text-xs text-slate-600">Note: {r.decisionNote}</p>
+                    )}
+                    {r.appealDecision && (
+                      <p className="mt-1 text-xs text-slate-600">
+                        Appeal: {statusLabel(r.appealDecision)}
+                        {r.appealNote ? ` — ${r.appealNote}` : ""}
+                      </p>
                     )}
                     {r.status === "REQUESTED" && (
                       <button
@@ -386,6 +585,112 @@ export default function OrderDetailClient({
                       >
                         {busy === `return-${r.id}` ? "Cancelling..." : "Cancel request"}
                       </button>
+                    )}
+                    {r.canAppeal && appealingId !== r.id && (
+                      <button
+                        type="button"
+                        onClick={() => setAppealingId(r.id)}
+                        className="btn-secondary mt-2 px-3 py-1 text-xs"
+                      >
+                        Appeal inspection decision
+                      </button>
+                    )}
+                    {appealingId === r.id && (
+                      <div className="mt-2 space-y-2">
+                        <textarea
+                          value={appealReason}
+                          onChange={(e) => setAppealReason(e.target.value)}
+                          rows={2}
+                          placeholder="Explain why you are appealing the inspection result"
+                          className="input text-xs"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={busy !== null || appealReason.trim().length < 3}
+                            onClick={() => void submitAppeal(r.id)}
+                            className="btn-primary px-3 py-1 text-xs"
+                          >
+                            {busy === `appeal-${r.id}` ? "Submitting..." : "Submit appeal"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setAppealingId(null)}
+                            className="btn-secondary px-3 py-1 text-xs"
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {order.refunds.length > 0 && (
+            <section className="card p-5">
+              <h2 className="text-sm font-bold text-slate-900">Refunds</h2>
+              <ul className="mt-3 space-y-3">
+                {order.refunds.map((refund) => (
+                  <li key={refund.id} className="rounded-xl border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs text-slate-600">{refund.reference}</span>
+                      <span className={`badge ${statusBadgeClass(refund.status)}`}>
+                        {statusLabel(refund.status)}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-700">
+                      {formatMoney(refund.amount, currency)} to {refund.destination}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {refund.reason}
+                      {refund.destinationVerifiedAt ? " · destination verified" : ""}
+                    </p>
+                    {!refund.destinationVerifiedAt && refund.status !== "PROCESSED" && refund.status !== "REJECTED" && (
+                      <div className="mt-2 space-y-2">
+                        {!refundOtpSent[refund.id] ? (
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => void sendRefundOtp(refund.id)}
+                            className="btn-secondary px-3 py-1.5 text-xs"
+                          >
+                            {busy === `refund-otp-${refund.id}`
+                              ? "Sending code..."
+                              : "Verify refund destination"}
+                          </button>
+                        ) : (
+                          <>
+                            <p className="text-xs text-slate-500">
+                              Enter the 6-digit code sent to {refundOtpSent[refund.id].maskedEmail}.
+                              {refundOtpSent[refund.id].devOtp
+                                ? ` (Dev code: ${refundOtpSent[refund.id].devOtp})`
+                                : ""}
+                            </p>
+                            <div className="flex gap-2">
+                              <input
+                                value={refundOtpCode[refund.id] ?? ""}
+                                onChange={(e) =>
+                                  setRefundOtpCode((prev) => ({ ...prev, [refund.id]: e.target.value }))
+                                }
+                                inputMode="numeric"
+                                placeholder="000000"
+                                className="input w-28 py-1 text-sm"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() => void verifyRefundOtp(refund.id)}
+                                className="btn-primary px-3 py-1.5 text-xs"
+                              >
+                                {busy === `refund-verify-${refund.id}` ? "Verifying..." : "Verify"}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
                     )}
                   </li>
                 ))}
@@ -464,6 +769,11 @@ export default function OrderDetailClient({
             <p className="mt-3 text-xs text-slate-500">
               Payment method: {order.paymentMethodLabel}
             </p>
+            {order.taxInvoiceNumber && (
+              <p className="mt-1 text-xs text-slate-500">
+                Tax invoice: <span className="font-mono">{order.taxInvoiceNumber}</span>
+              </p>
+            )}
           </div>
 
           <div className="card p-5 text-sm">
@@ -505,9 +815,24 @@ export default function OrderDetailClient({
             )}
           </div>
 
-          {(order.canCancel || order.canRequestReturn) && (
+          {(order.canCancel ||
+            order.canRequestReturn ||
+            order.canRequestCancellation ||
+            order.cancellation?.status) && (
             <div className="card space-y-3 p-5">
               <h2 className="text-sm font-bold text-slate-900">Order actions</h2>
+              {order.cancellation?.status === "REQUESTED" && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Cancellation requested {order.cancellation.requestedAt ? formatDate(order.cancellation.requestedAt) : ""} — awaiting review.
+                  {order.cancellation.reason ? ` Reason: ${order.cancellation.reason}` : ""}
+                </p>
+              )}
+              {order.cancellation?.status === "REJECTED" && (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  Cancellation request was declined.
+                  {order.cancellation.decisionNote ? ` ${order.cancellation.decisionNote}` : ""}
+                </p>
+              )}
               {order.canCancel && !showCancel && (
                 <button
                   type="button"
@@ -540,6 +865,50 @@ export default function OrderDetailClient({
                     <button
                       type="button"
                       onClick={() => setShowCancel(false)}
+                      className="btn-secondary px-3 py-1.5 text-xs"
+                    >
+                      Keep order
+                    </button>
+                  </div>
+                </form>
+              )}
+              {order.canRequestCancellation && !showCancelRequest && (
+                <button
+                  type="button"
+                  onClick={() => setShowCancelRequest(true)}
+                  className="btn-secondary w-full text-sm text-red-600"
+                >
+                  Request cancellation
+                </button>
+              )}
+              {showCancelRequest && (
+                <form onSubmit={requestCancellation} className="space-y-2">
+                  <label htmlFor="cancel-request-reason" className="block text-xs font-medium text-slate-600">
+                    Reason for cancellation
+                  </label>
+                  <textarea
+                    id="cancel-request-reason"
+                    value={cancelRequestReason}
+                    onChange={(e) => setCancelRequestReason(e.target.value)}
+                    required
+                    minLength={3}
+                    rows={2}
+                    className="input"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Cancellations requested after confirmation are reviewed by our team and may take a short while.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={busy !== null}
+                      className="btn-primary flex-1 px-3 py-1.5 text-xs"
+                    >
+                      {busy === "cancel-request" ? "Submitting..." : "Submit cancellation request"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelRequest(false)}
                       className="btn-secondary px-3 py-1.5 text-xs"
                     >
                       Keep order
@@ -619,6 +988,69 @@ export default function OrderDetailClient({
                       rows={2}
                       className="input"
                     />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="return-method" className="mb-1 block text-xs font-medium text-slate-600">
+                        How will you return the item?
+                      </label>
+                      <select
+                        id="return-method"
+                        value={returnPreferredMethod}
+                        onChange={(e) => setReturnPreferredMethod(e.target.value as "DROP_OFF" | "PICKUP")}
+                        className="input"
+                      >
+                        <option value="DROP_OFF">Drop off at our store</option>
+                        <option value="PICKUP">Arrange a pickup</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label htmlFor="return-schedule" className="mb-1 block text-xs font-medium text-slate-600">
+                        {returnPreferredMethod === "PICKUP" ? "Preferred pickup time" : "Preferred drop-off time (optional)"}
+                      </label>
+                      <input
+                        id="return-schedule"
+                        type="datetime-local"
+                        value={returnScheduledAt}
+                        onChange={(e) => setReturnScheduledAt(e.target.value)}
+                        required={returnPreferredMethod === "PICKUP"}
+                        className="input"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-600">
+                      Evidence photos (optional, up to 5)
+                    </label>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      multiple
+                      onChange={(e) => {
+                        void uploadEvidence(e.target.files);
+                        e.target.value = "";
+                      }}
+                      className="block w-full text-xs"
+                    />
+                    {uploadingEvidence && <p className="mt-1 text-xs text-slate-500">Uploading...</p>}
+                    {returnEvidence.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {returnEvidence.map((url) => (
+                          <div key={url} className="relative">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={url} alt="Return evidence" className="h-14 w-14 rounded-lg object-cover" />
+                            <button
+                              type="button"
+                              aria-label="Remove photo"
+                              onClick={() => setReturnEvidence((prev) => prev.filter((u) => u !== url))}
+                              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-slate-900 text-xs text-white"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="flex gap-2">
                     <button

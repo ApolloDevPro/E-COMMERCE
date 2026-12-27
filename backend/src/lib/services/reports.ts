@@ -1,4 +1,4 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import type { OrderStatus } from "@prisma/client";
 import { AppError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
@@ -10,7 +10,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const reportQuerySchema = z.object({
   from: z.string().trim().optional(),
   to: z.string().trim().optional(),
-  format: z.enum(["json", "csv"]).optional().default("json"),
+  period: z.enum(["daily", "weekly", "monthly", "annual"]).optional().default("daily"),
+  format: z.enum(["json", "csv", "xls"]).optional().default("json"),
 });
 
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
@@ -58,15 +59,15 @@ export function resolveReportRange(input: { from?: string; to?: string }): {
     throw new AppError("from must be on or before to", 422, "INVALID_RANGE");
   }
   const spanDays = Math.ceil((to.getTime() - from.getTime()) / DAY_MS);
-  if (spanDays > 366) {
-    throw new AppError("Report range cannot exceed 366 days", 422, "RANGE_TOO_LARGE");
+  if (spanDays > 3660) {
+    throw new AppError("Report range cannot exceed 10 years", 422, "RANGE_TOO_LARGE");
   }
   return { from, to };
 }
 
 export type ReportsData = Awaited<ReturnType<typeof buildReportsData>>;
 
-export async function buildReportsData(query: { from?: string; to?: string }) {
+export async function buildReportsData(query: { from?: string; to?: string; period?: z.infer<typeof reportQuerySchema>["period"] }) {
   const range = resolveReportRange(query);
   const saleStatuses = SALE_STATUSES as OrderStatus[];
   const rangeMs = range.to.getTime() - range.from.getTime();
@@ -425,6 +426,9 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
     });
   }
 
+  const period = query.period ?? "daily";
+  const series = groupReportSeries(daily, period);
+
   const netRevenue = roundMoney(totalRevenue - refunds);
   const salesCount = saleOrders.length;
   const returnsCount = returnGroups.reduce((sum, g) => sum + g._count._all, 0);
@@ -488,6 +492,8 @@ export async function buildReportsData(query: { from?: string; to?: string }) {
       fromDate: range.from.toISOString().slice(0, 10),
       toDate: range.to.toISOString().slice(0, 10),
     },
+    period,
+    series,
     summary: {
       totalOrders: orders.length,
       salesOrders: salesCount,
@@ -749,4 +755,115 @@ export function reportsToCsv(data: ReportsData): string {
     lines.push([s.name, s.sku, s.salesCount, s.viewCount].map(csvEscape).join(","));
   }
   return lines.join("\r\n");
+}
+
+
+type DailyReportRow = {
+  date: string;
+  orders: number;
+  grossSales: number;
+  discounts: number;
+  tax: number;
+  deliveryFees: number;
+  totalRevenue: number;
+  refunds: number;
+  netRevenue: number;
+};
+
+export type ReportSeriesRow = Omit<DailyReportRow, "date"> & {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+};
+
+function startOfIsoWeek(date: Date): Date {
+  const d = startOfUtcDay(date);
+  const day = d.getUTCDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  return new Date(d.getTime() + diff * DAY_MS);
+}
+
+function groupReportSeries(
+  daily: DailyReportRow[],
+  period: "daily" | "weekly" | "monthly" | "annual",
+): ReportSeriesRow[] {
+  const buckets = new Map<string, ReportSeriesRow>();
+  for (const row of daily) {
+    const date = new Date(`${row.date}T00:00:00.000Z`);
+    let key = row.date;
+    let label = row.date;
+    let from = row.date;
+    let to = row.date;
+    if (period === "weekly") {
+      const monday = startOfIsoWeek(date);
+      const sunday = new Date(monday.getTime() + 6 * DAY_MS);
+      key = monday.toISOString().slice(0, 10);
+      from = key;
+      to = sunday.toISOString().slice(0, 10);
+      label = `Week of ${key}`;
+    } else if (period === "monthly") {
+      key = row.date.slice(0, 7);
+      label = date.toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+      from = `${key}-01`;
+      const last = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+      to = last.toISOString().slice(0, 10);
+    } else if (period === "annual") {
+      key = row.date.slice(0, 4);
+      label = key;
+      from = `${key}-01-01`;
+      to = `${key}-12-31`;
+    }
+    const bucket =
+      buckets.get(key) ??
+      ({ key, label, from, to, orders: 0, grossSales: 0, discounts: 0, tax: 0, deliveryFees: 0, totalRevenue: 0, refunds: 0, netRevenue: 0 } satisfies ReportSeriesRow);
+    bucket.orders += row.orders;
+    bucket.grossSales += row.grossSales;
+    bucket.discounts += row.discounts;
+    bucket.tax += row.tax;
+    bucket.deliveryFees += row.deliveryFees;
+    bucket.totalRevenue += row.totalRevenue;
+    bucket.refunds += row.refunds;
+    bucket.netRevenue += row.netRevenue;
+    buckets.set(key, bucket);
+  }
+  return Array.from(buckets.values()).map((row) => ({
+    ...row,
+    grossSales: roundMoney(row.grossSales),
+    discounts: roundMoney(row.discounts),
+    tax: roundMoney(row.tax),
+    deliveryFees: roundMoney(row.deliveryFees),
+    totalRevenue: roundMoney(row.totalRevenue),
+    refunds: roundMoney(row.refunds),
+    netRevenue: roundMoney(row.netRevenue),
+  }));
+}
+
+function htmlEscape(value: unknown): string {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+export function reportsToXlsHtml(data: ReportsData): string {
+  const table = (title: string, headers: string[], rows: Array<Array<unknown>>) => `
+    <h3>${htmlEscape(title)}</h3>
+    <table border="1"><thead><tr>${headers.map((h) => `<th>${htmlEscape(h)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${htmlEscape(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><title>ShopKart report ${htmlEscape(data.range.fromDate)} to ${htmlEscape(data.range.toDate)}</title></head><body>
+  <h1>${htmlEscape("ShopKart")} report (${htmlEscape(data.period)})</h1>
+  <p>${htmlEscape(data.range.fromDate)} to ${htmlEscape(data.range.toDate)}</p>
+  ${table("Summary", ["Metric", "Value"], Object.entries(data.summary))}
+  ${table(`Sales by ${data.period}`, ["Period", "Orders", "Gross sales", "Discounts", "Tax", "Delivery fees", "Total revenue", "Refunds", "Net revenue"], data.series.map((s) => [s.label, s.orders, s.grossSales, s.discounts, s.tax, s.deliveryFees, s.totalRevenue, s.refunds, s.netRevenue]))}
+  ${table("Top products", ["Product", "SKU", "Quantity", "Revenue", "Cost", "Gross profit"], data.topProducts.map((p) => [p.productName, p.sku, p.quantity, p.revenue, p.cost, p.profit]))}
+  ${table("Category sales", ["Category", "Quantity", "Revenue"], data.categorySales.map((c) => [c.categoryName, c.quantity, c.revenue]))}
+  ${table("Brand sales", ["Brand", "Quantity", "Revenue"], data.brandSales.map((b) => [b.brandName, b.quantity, b.revenue]))}
+  ${table("Payment summary", ["Method", "Orders", "Revenue", "Paid", "Outstanding"], data.paymentSummary.map((p) => [p.label, p.orders, p.revenue, p.paid, p.outstanding]))}
+  ${table("Orders by status", ["Status", "Count", "Value"], data.ordersByStatus.map((s) => [s.label, s.count, s.value]))}
+  ${table("Refunds", ["Status", "Count", "Amount"], data.refundSummary.map((r) => [r.status, r.count, r.amount]))}
+  ${table("Returns", ["Status", "Count"], data.returnSummary.map((r) => [r.status, r.count]))}
+  ${table("Coupons", ["Code", "Orders", "Discount"], data.couponUsage.map((c) => [c.code, c.orders, c.discount]))}
+  </body></html>`;
 }

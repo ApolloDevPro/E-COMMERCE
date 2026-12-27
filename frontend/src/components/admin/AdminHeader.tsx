@@ -184,9 +184,15 @@ export default function AdminHeader({
   async function signOut() {
     setBusy(true);
     try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
+      const res = await apiFetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        window.alert("Could not sign you out. Please try again before leaving the admin console.");
+        return;
+      }
       router.push("/");
       router.refresh();
+    } catch {
+      window.alert("Network error while signing out. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -325,12 +331,15 @@ export default function AdminHeader({
             </svg>
           </Link>
 
-          <Link
-            href="/"
-            className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-white/30 hover:bg-white/20 md:inline-flex"
+          <button
+            type="button"
+            onClick={signOut}
+            disabled={busy}
+            title="Sign out and open storefront"
+            className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:border-white/30 hover:bg-white/20 disabled:opacity-50 md:inline-flex"
           >
-            Storefront <span aria-hidden="true">&nearr;</span>
-          </Link>
+            {busy ? "Signing out..." : "Storefront"} <span aria-hidden="true">&nearr;</span>
+          </button>
 
           <div className="relative">
             <button
@@ -516,9 +525,15 @@ export default function AdminHeader({
             <span className="font-semibold text-white">{adminName}</span> &middot; {primaryRole}
           </span>
         </span>
-        <Link href="/" className="shrink-0 font-semibold text-amber-200 transition hover:text-amber-100">
-          Storefront &nearr;
-        </Link>
+        <button
+          type="button"
+          onClick={signOut}
+          disabled={busy}
+          title="Sign out and open storefront"
+          className="shrink-0 font-semibold text-amber-200 transition hover:text-amber-100 disabled:opacity-50"
+        >
+          {busy ? "Signing out..." : "Storefront"} &nearr;
+        </button>
       </div>
     </header>
   );

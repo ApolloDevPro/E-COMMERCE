@@ -24,6 +24,7 @@ export async function adjustStock(
   input: StockAdjustmentInput,
   userId?: string,
 ) {
+  let restocked = false;
   const result = await prisma.$transaction(async (tx) => {
     const variant = await tx.productVariant.findUnique({
       where: { id: variantId },
@@ -31,6 +32,7 @@ export async function adjustStock(
     });
     if (!variant) throw new AppError("Product variant not found", 404, "VARIANT_NOT_FOUND");
     const before = variant.stockQuantity;
+    restocked = before <= 0 && before + input.delta > 0;
     const after = before + input.delta;
     if (after < 0) {
       throw new AppError(
@@ -74,6 +76,10 @@ export async function adjustStock(
     };
   });
   invalidateCatalogCache();
+  if (restocked) {
+    const { notifyWishlistBackInStock } = await import("@/lib/services/wishlist");
+    notifyWishlistBackInStock(variantId).catch(() => undefined);
+  }
   return result;
 }
 
@@ -490,4 +496,494 @@ export async function receivePurchaseOrder(
   });
   invalidateCatalogCache();
   return result;
+}
+
+// ---------------------------------------------------------------- Stock batches, expiry tracking & transfers
+
+export const stockBatchSchema = z.object({
+  variantId: z.string().trim().min(1),
+  batchNumber: z.string().trim().min(1).max(80),
+  location: z.string().trim().max(120).optional().default("Main warehouse"),
+  quantity: z.coerce.number().int().min(0),
+  costPrice: z.coerce.number().nonnegative().optional().nullable(),
+  expiresAt: z.string().trim().optional().nullable(),
+  receivedAt: z.string().trim().optional().nullable(),
+});
+
+export const stockBatchUpdateSchema = z.object({
+  batchNumber: z.string().trim().min(1).max(80).optional(),
+  location: z.string().trim().max(120).optional(),
+  quantity: z.coerce.number().int().min(0).optional(),
+  costPrice: z.coerce.number().nonnegative().optional().nullable(),
+  expiresAt: z.string().trim().optional().nullable(),
+});
+
+const batchInclude = {
+  variant: {
+    select: {
+      id: true,
+      sku: true,
+      title: true,
+      stockQuantity: true,
+      product: { select: { id: true, name: true, slug: true } },
+    },
+  },
+} satisfies Prisma.StockBatchInclude;
+
+type BatchRecord = Prisma.StockBatchGetPayload<{ include: typeof batchInclude }>;
+
+function parseOptionalDate(value: string | null | undefined, field: string): Date | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new AppError(`Invalid ${field}`, 422, "INVALID_DATE");
+  }
+  return date;
+}
+
+function toBatchView(batch: BatchRecord, now = new Date()) {
+  let expiryStatus: "OK" | "EXPIRING_SOON" | "EXPIRED" = "OK";
+  if (batch.expiresAt) {
+    const diffDays = (batch.expiresAt.getTime() - now.getTime()) / 86_400_000;
+    if (diffDays < 0) expiryStatus = "EXPIRED";
+    else if (diffDays <= 30) expiryStatus = "EXPIRING_SOON";
+  }
+  return {
+    id: batch.id,
+    variantId: batch.variantId,
+    productName: batch.variant.product.name,
+    productSlug: batch.variant.product.slug,
+    variantTitle: batch.variant.title,
+    sku: batch.variant.sku,
+    variantStock: batch.variant.stockQuantity,
+    batchNumber: batch.batchNumber,
+    location: batch.location,
+    quantity: batch.quantity,
+    costPrice: batch.costPrice !== null ? Number(batch.costPrice) : null,
+    expiresAt: batch.expiresAt,
+    expiryStatus,
+    receivedAt: batch.receivedAt,
+    createdAt: batch.createdAt,
+    updatedAt: batch.updatedAt,
+  };
+}
+
+export async function listStockBatches(options: {
+  variantId?: string;
+  location?: string;
+  expiringWithinDays?: number;
+  includeEmpty?: boolean;
+} = {}) {
+  const where: Prisma.StockBatchWhereInput = {};
+  if (options.variantId) where.variantId = options.variantId;
+  if (options.location) where.location = options.location;
+  if (!options.includeEmpty) where.quantity = { gt: 0 };
+  if (options.expiringWithinDays !== undefined) {
+    const cutoff = new Date(Date.now() + options.expiringWithinDays * 86_400_000);
+    where.expiresAt = { not: null, lte: cutoff };
+  }
+  const batches = await prisma.stockBatch.findMany({
+    where,
+    orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+    take: 500,
+    include: batchInclude,
+  });
+  return batches.map((b) => toBatchView(b));
+}
+
+export async function createStockBatch(
+  input: z.infer<typeof stockBatchSchema>,
+  actorId?: string,
+) {
+  const expiresAt = parseOptionalDate(input.expiresAt, "expiry date");
+  const receivedAt = parseOptionalDate(input.receivedAt, "received date") ?? new Date();
+  const location = input.location || "Main warehouse";
+  const batch = await prisma.$transaction(async (tx) => {
+    const variant = await tx.productVariant.findUnique({
+      where: { id: input.variantId },
+      select: { id: true, stockQuantity: true },
+    });
+    if (!variant) throw new AppError("Product variant not found", 404, "VARIANT_NOT_FOUND");
+    const created = await tx.stockBatch.create({
+      data: {
+        variantId: input.variantId,
+        batchNumber: input.batchNumber,
+        location,
+        quantity: input.quantity,
+        costPrice: input.costPrice ?? null,
+        expiresAt,
+        receivedAt,
+      },
+      include: batchInclude,
+    });
+    if (input.quantity > 0) {
+      const before = variant.stockQuantity;
+      const after = before + input.quantity;
+      await tx.productVariant.update({ where: { id: variant.id }, data: { stockQuantity: after } });
+      await tx.stockMovement.create({
+        data: {
+          variantId: variant.id,
+          type: "RECEIPT",
+          quantityDelta: input.quantity,
+          quantityBefore: before,
+          quantityAfter: after,
+          reason: `Stock batch ${input.batchNumber} received`,
+          reference: input.batchNumber,
+          location,
+          userId: actorId ?? null,
+        },
+      });
+    }
+    return created;
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "stock_batch_created",
+    entityType: "StockBatch",
+    entityId: batch.id,
+    metadata: { variantId: batch.variantId, batchNumber: batch.batchNumber, quantity: batch.quantity },
+  });
+  invalidateCatalogCache();
+  return toBatchView(batch);
+}
+
+export async function updateStockBatch(
+  id: string,
+  input: z.infer<typeof stockBatchUpdateSchema>,
+  actorId?: string,
+) {
+  const existing = await prisma.stockBatch.findUnique({ where: { id } });
+  if (!existing) throw new AppError("Stock batch not found", 404, "BATCH_NOT_FOUND");
+  const expiresAt =
+    input.expiresAt !== undefined ? parseOptionalDate(input.expiresAt, "expiry date") : existing.expiresAt;
+  const nextQty = input.quantity !== undefined ? input.quantity : existing.quantity;
+  const delta = nextQty - existing.quantity;
+  const updated = await prisma.$transaction(async (tx) => {
+    if (delta !== 0) {
+      const variant = await tx.productVariant.findUniqueOrThrow({
+        where: { id: existing.variantId },
+        select: { id: true, stockQuantity: true },
+      });
+      const after = variant.stockQuantity + delta;
+      if (after < 0) {
+        throw new AppError(
+          `Adjustment would make stock negative (${variant.stockQuantity} available)`,
+          409,
+          "INSUFFICIENT_STOCK",
+        );
+      }
+      await tx.productVariant.update({ where: { id: variant.id }, data: { stockQuantity: after } });
+      await tx.stockMovement.create({
+        data: {
+          variantId: variant.id,
+          type: "ADJUSTMENT",
+          quantityDelta: delta,
+          quantityBefore: variant.stockQuantity,
+          quantityAfter: after,
+          reason: `Batch ${existing.batchNumber} reconciled`,
+          reference: existing.batchNumber,
+          location: input.location ?? existing.location,
+          userId: actorId ?? null,
+        },
+      });
+    }
+    return tx.stockBatch.update({
+      where: { id },
+      data: {
+        ...(input.batchNumber !== undefined ? { batchNumber: input.batchNumber } : {}),
+        ...(input.location !== undefined ? { location: input.location } : {}),
+        ...(input.costPrice !== undefined ? { costPrice: input.costPrice } : {}),
+        expiresAt,
+        quantity: nextQty,
+      },
+      include: batchInclude,
+    });
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "stock_batch_updated",
+    entityType: "StockBatch",
+    entityId: id,
+    metadata: { delta, quantity: nextQty },
+  });
+  invalidateCatalogCache();
+  return toBatchView(updated);
+}
+
+export async function deleteStockBatch(id: string, actorId?: string) {
+  const existing = await prisma.stockBatch.findUnique({ where: { id } });
+  if (!existing) throw new AppError("Stock batch not found", 404, "BATCH_NOT_FOUND");
+  await prisma.$transaction(async (tx) => {
+    if (existing.quantity > 0) {
+      const variant = await tx.productVariant.findUniqueOrThrow({
+        where: { id: existing.variantId },
+        select: { id: true, stockQuantity: true },
+      });
+      const after = Math.max(0, variant.stockQuantity - existing.quantity);
+      await tx.productVariant.update({ where: { id: variant.id }, data: { stockQuantity: after } });
+      await tx.stockMovement.create({
+        data: {
+          variantId: variant.id,
+          type: "ADJUSTMENT",
+          quantityDelta: after - variant.stockQuantity,
+          quantityBefore: variant.stockQuantity,
+          quantityAfter: after,
+          reason: `Batch ${existing.batchNumber} removed`,
+          reference: existing.batchNumber,
+          location: existing.location,
+          userId: actorId ?? null,
+        },
+      });
+    }
+    await tx.stockBatch.delete({ where: { id } });
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "stock_batch_deleted",
+    entityType: "StockBatch",
+    entityId: id,
+    metadata: { batchNumber: existing.batchNumber, quantity: existing.quantity },
+  });
+  invalidateCatalogCache();
+  return { deleted: true, id };
+}
+
+export const stockTransferSchema = z.object({
+  variantId: z.string().trim().min(1),
+  fromLocation: z.string().trim().min(1).max(120),
+  toLocation: z.string().trim().min(1).max(120),
+  quantity: z.coerce.number().int().positive(),
+  note: z.string().trim().max(300).optional().nullable(),
+});
+
+const transferInclude = {
+  variant: {
+    select: {
+      id: true,
+      sku: true,
+      title: true,
+      stockQuantity: true,
+      product: { select: { id: true, name: true } },
+    },
+  },
+} satisfies Prisma.StockTransferInclude;
+
+type TransferRecord = Prisma.StockTransferGetPayload<{ include: typeof transferInclude }>;
+
+function toTransferView(t: TransferRecord) {
+  return {
+    id: t.id,
+    reference: t.reference,
+    variantId: t.variantId,
+    productName: t.variant.product.name,
+    variantTitle: t.variant.title,
+    sku: t.variant.sku,
+    fromLocation: t.fromLocation,
+    toLocation: t.toLocation,
+    quantity: t.quantity,
+    note: t.note,
+    status: t.status,
+    createdById: t.createdById,
+    createdAt: t.createdAt,
+    completedAt: t.completedAt,
+  };
+}
+
+export async function listStockTransfers(options: { variantId?: string; location?: string } = {}) {
+  const where: Prisma.StockTransferWhereInput = {};
+  if (options.variantId) where.variantId = options.variantId;
+  if (options.location) {
+    where.OR = [{ fromLocation: options.location }, { toLocation: options.location }];
+  }
+  const transfers = await prisma.stockTransfer.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    include: transferInclude,
+  });
+  return transfers.map(toTransferView);
+}
+
+export async function createStockTransfer(
+  input: z.infer<typeof stockTransferSchema>,
+  actorId?: string,
+) {
+  const from = input.fromLocation.trim();
+  const to = input.toLocation.trim();
+  if (from.toLowerCase() === to.toLowerCase()) {
+    throw new AppError("Source and destination locations must be different", 422, "SAME_LOCATION");
+  }
+  const reference = `TRF-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 9000 + 1000)}`;
+  const transfer = await prisma.$transaction(async (tx) => {
+    const variant = await tx.productVariant.findUnique({
+      where: { id: input.variantId },
+      select: { id: true, stockQuantity: true, sku: true },
+    });
+    if (!variant) throw new AppError("Product variant not found", 404, "VARIANT_NOT_FOUND");
+    if (variant.stockQuantity < input.quantity) {
+      throw new AppError(
+        `Only ${variant.stockQuantity} unit(s) available to transfer`,
+        409,
+        "INSUFFICIENT_STOCK",
+      );
+    }
+    const sourceBatches = await tx.stockBatch.findMany({
+      where: { variantId: variant.id, location: from, quantity: { gt: 0 } },
+      orderBy: [{ expiresAt: "asc" }, { createdAt: "asc" }],
+    });
+    const sourceTotal = sourceBatches.reduce((sum, b) => sum + b.quantity, 0);
+    if (sourceTotal < input.quantity) {
+      throw new AppError(
+        `Location "${from}" only has ${sourceTotal} tracked unit(s) in batches. Receive or reconcile stock at that location first.`,
+        409,
+        "INSUFFICIENT_LOCATION_STOCK",
+      );
+    }
+    let remaining = input.quantity;
+    for (const batch of sourceBatches) {
+      if (remaining <= 0) break;
+      const take = Math.min(batch.quantity, remaining);
+      await tx.stockBatch.update({
+        where: { id: batch.id },
+        data: { quantity: batch.quantity - take },
+      });
+      remaining -= take;
+    }
+    const target = await tx.stockBatch.findFirst({
+      where: { variantId: variant.id, location: to, batchNumber: reference },
+    });
+    if (target) {
+      await tx.stockBatch.update({
+        where: { id: target.id },
+        data: { quantity: target.quantity + input.quantity },
+      });
+    } else {
+      await tx.stockBatch.create({
+        data: {
+          variantId: variant.id,
+          batchNumber: reference,
+          location: to,
+          quantity: input.quantity,
+          costPrice: sourceBatches[0]?.costPrice ?? null,
+          expiresAt: sourceBatches[0]?.expiresAt ?? null,
+        },
+      });
+    }
+    await tx.stockMovement.create({
+      data: {
+        variantId: variant.id,
+        type: "TRANSFER_OUT",
+        quantityDelta: -input.quantity,
+        quantityBefore: variant.stockQuantity,
+        quantityAfter: variant.stockQuantity - input.quantity,
+        reason: `Transfer to ${to}`,
+        reference,
+        location: from,
+        userId: actorId ?? null,
+      },
+    });
+    await tx.stockMovement.create({
+      data: {
+        variantId: variant.id,
+        type: "TRANSFER_IN",
+        quantityDelta: input.quantity,
+        quantityBefore: variant.stockQuantity - input.quantity,
+        quantityAfter: variant.stockQuantity,
+        reason: `Transfer from ${from}`,
+        reference,
+        location: to,
+        userId: actorId ?? null,
+      },
+    });
+    return tx.stockTransfer.create({
+      data: {
+        reference,
+        variantId: variant.id,
+        fromLocation: from,
+        toLocation: to,
+        quantity: input.quantity,
+        note: input.note || null,
+        status: "COMPLETED",
+        createdById: actorId ?? null,
+        completedAt: new Date(),
+      },
+      include: transferInclude,
+    });
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "stock_transferred",
+    entityType: "StockTransfer",
+    entityId: transfer.id,
+    metadata: {
+      reference,
+      variantId: transfer.variantId,
+      from,
+      to,
+      quantity: input.quantity,
+    },
+  });
+  return toTransferView(transfer);
+}
+
+export async function reconcileInventory(actorId?: string) {
+  const variants = await prisma.productVariant.findMany({
+    where: { batches: { some: {} } },
+    select: {
+      id: true,
+      sku: true,
+      stockQuantity: true,
+      product: { select: { name: true } },
+      batches: { select: { quantity: true } },
+    },
+    take: 1000,
+  });
+  const corrections: Array<{
+    variantId: string;
+    sku: string;
+    productName: string;
+    recordedStock: number;
+    batchTotal: number;
+    delta: number;
+  }> = [];
+  for (const variant of variants) {
+    const batchTotal = variant.batches.reduce((sum, b) => sum + b.quantity, 0);
+    const delta = batchTotal - variant.stockQuantity;
+    if (delta === 0) continue;
+    if (batchTotal < 0) continue;
+    await prisma.$transaction(async (tx) => {
+      await tx.productVariant.update({
+        where: { id: variant.id },
+        data: { stockQuantity: batchTotal },
+      });
+      await tx.stockMovement.create({
+        data: {
+          variantId: variant.id,
+          type: "ADJUSTMENT",
+          quantityDelta: delta,
+          quantityBefore: variant.stockQuantity,
+          quantityAfter: batchTotal,
+          reason: "Stock reconciliation against batch quantities",
+          reference: "RECONCILE",
+          userId: actorId ?? null,
+        },
+      });
+    });
+    corrections.push({
+      variantId: variant.id,
+      sku: variant.sku,
+      productName: variant.product.name,
+      recordedStock: variant.stockQuantity,
+      batchTotal,
+      delta,
+    });
+  }
+  await writeAudit({
+    userId: actorId,
+    action: "inventory_reconciled",
+    entityType: "Inventory",
+    metadata: { checked: variants.length, adjusted: corrections.length },
+  });
+  if (corrections.length > 0) invalidateCatalogCache();
+  return { checked: variants.length, adjusted: corrections.length, corrections };
 }

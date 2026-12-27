@@ -23,7 +23,7 @@ import {
   orderStatusLabel,
   paymentMethodLabel,
 } from "@/lib/orders";
-import { getCartView, validateCoupon, type CartOwner } from "@/lib/services/cart";
+import { addItem, getCartView, validateCoupon, type CartOwner } from "@/lib/services/cart";
 import { getSettings } from "@/lib/services/settings";
 import { notify, notifyAdmins } from "@/lib/services/notifications";
 import { createRefund, newReference } from "@/lib/services/refunds";
@@ -205,6 +205,16 @@ export function toOrderView(
     completedAt: order.completedAt,
     cancelledAt: order.cancelledAt,
     cancelReason: order.cancelReason,
+    canRequestCancellation:
+      ["CONFIRMED", "PROCESSING", "PACKED"].includes(order.status) &&
+      order.cancellationRequestStatus !== "REQUESTED",
+    cancellation: {
+      requestedAt: order.cancellationRequestedAt,
+      reason: order.cancellationRequestReason,
+      status: order.cancellationRequestStatus,
+      decisionNote: order.cancellationDecisionNote,
+    },
+    taxInvoiceNumber: order.taxInvoiceNumber,
     returnWindowDays: order.returnWindowDays,
     returnDeadline,
     canRequestReturn,
@@ -265,6 +275,12 @@ export function toOrderView(
       decisionNote: r.decisionNote,
       inspectedNote: r.inspectedNote,
       receivedAt: r.receivedAt,
+      preferredMethod: r.preferredMethod,
+      scheduledAt: r.scheduledAt,
+      returnShippingCost: Number(r.returnShippingCost),
+      appealDecision: r.appealDecision,
+      appealNote: r.appealNote,
+      canAppeal: r.status === "INSPECTION_FAILED" && !r.appealDecision,
       createdAt: r.createdAt,
       items: r.items.map((ri) => {
         const orderItem = order.items.find((oi) => oi.id === ri.orderItemId);
@@ -285,6 +301,7 @@ export function toOrderView(
       reason: r.reason,
       destination: r.destination,
       decisionNote: r.decisionNote,
+      destinationVerifiedAt: r.destinationVerifiedAt,
       processedAt: r.processedAt,
       createdAt: r.createdAt,
     })),
@@ -372,7 +389,18 @@ export async function getCheckoutPreview(
     available: item.available,
   }));
   const couponValidation = cart.coupon?.code
-    ? await validateCoupon(cart.coupon.code, subtotal, owner.userId)
+    ? await validateCoupon(
+        cart.coupon.code,
+        subtotal,
+        owner.userId,
+        cart.items
+          .filter((item) => item.available)
+          .map((item) => ({
+            productId: item.productId,
+            categoryId: item.categoryId,
+            lineTotal: roundMoney(item.unitPrice * item.quantity),
+          })),
+      )
     : null;
   const couponRule = couponValidation?.valid ? couponValidation.coupon : null;
 
@@ -671,7 +699,16 @@ export async function placeOrder(
       let couponId: string | null = null;
       let couponCode: string | null = null;
       if (requestedCoupon) {
-        const validation = await validateCoupon(requestedCoupon, subtotal, actor.userId ?? null);
+        const validation = await validateCoupon(
+          requestedCoupon,
+          subtotal,
+          actor.userId ?? null,
+          lineData.map((l) => ({
+            productId: l.product.id,
+            categoryId: l.product.categoryId,
+            lineTotal: l.lineTotal,
+          })),
+        );
         if (validation.valid && validation.coupon && validation.id) {
           couponRule = validation.coupon;
           couponId = validation.id;
@@ -1740,4 +1777,220 @@ export async function updateOrderStatus(
 
 function returnHasKeys(value: object): boolean {
   return Object.keys(value).length > 0;
+}
+
+// ---------------------------------------------------------------- Reorder / cancellation requests / payment expiry
+
+export async function reorderOrder(
+  idOrNumber: string,
+  owner: CartOwner,
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const order = await findOrderByIdOrNumber(idOrNumber);
+  if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
+  const owns = actor.userId
+    ? order.userId === actor.userId
+    : Boolean(
+        actor.guestEmail &&
+          order.isGuest &&
+          order.email.toLowerCase() === actor.guestEmail.toLowerCase(),
+      );
+  if (!owns) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
+
+  const added: string[] = [];
+  const skipped: Array<{ productName: string; reason: string }> = [];
+  for (const item of order.items) {
+    if (!item.variantId) {
+      skipped.push({ productName: item.productName, reason: "Item is no longer sold separately" });
+      continue;
+    }
+    try {
+      await addItem(owner, item.variantId, item.quantity);
+      added.push(item.productName);
+    } catch (error) {
+      skipped.push({
+        productName: item.productName,
+        reason: error instanceof AppError ? error.message : "Could not add to cart",
+      });
+    }
+  }
+  return {
+    addedCount: added.length,
+    added,
+    skipped,
+    message:
+      added.length > 0
+        ? `${added.length} item${added.length === 1 ? "" : "s"} added to your cart.`
+        : "None of the items from this order could be added to your cart.",
+  };
+}
+
+export const cancellationRequestSchema = z.object({
+  reason: z.string().trim().min(3, "Tell us why you want to cancel").max(300),
+});
+
+export async function requestOrderCancellation(
+  idOrNumber: string,
+  input: z.infer<typeof cancellationRequestSchema>,
+  actor: { userId?: string | null; guestEmail?: string | null },
+) {
+  const order = await findOrderByIdOrNumber(idOrNumber);
+  if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
+  const owns = actor.userId
+    ? order.userId === actor.userId
+    : Boolean(
+        actor.guestEmail &&
+          order.isGuest &&
+          order.email.toLowerCase() === actor.guestEmail.toLowerCase(),
+      );
+  if (!owns) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
+  if (!["CONFIRMED", "PROCESSING", "PACKED"].includes(order.status)) {
+    throw new AppError(
+      "This order can no longer be cancelled online. Please contact support for help.",
+      409,
+      "ORDER_NOT_CANCELLABLE",
+    );
+  }
+  if (order.cancellationRequestStatus === "REQUESTED") {
+    throw new AppError(
+      "A cancellation request is already awaiting review for this order.",
+      409,
+      "CANCELLATION_ALREADY_REQUESTED",
+    );
+  }
+  const updated = await prisma.order.update({
+    where: { id: order.id },
+    data: {
+      cancellationRequestedAt: new Date(),
+      cancellationRequestReason: input.reason,
+      cancellationRequestStatus: "REQUESTED",
+      cancellationDecisionNote: null,
+    },
+    include: orderInclude,
+  });
+  await writeAudit({
+    userId: actor.userId ?? undefined,
+    action: "order_cancellation_requested",
+    entityType: "Order",
+    entityId: order.id,
+    metadata: { orderNumber: order.orderNumber, reason: input.reason },
+  });
+  await notifyAdmins({
+    category: "orderUpdates",
+    type: "CANCELLATION_REQUESTED",
+    title: "Cancellation request pending review",
+    body: `${order.customerName} requested cancellation of order ${order.orderNumber}: ${input.reason}`,
+    data: { orderId: order.id, orderNumber: order.orderNumber },
+  });
+  return toOrderView(updated, { includePaymentInstructions: true });
+}
+
+export async function decideOrderCancellation(
+  orderId: string,
+  action: "APPROVE" | "REJECT",
+  note: string | null | undefined,
+  actorId: string,
+) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: {
+      id: true,
+      orderNumber: true,
+      userId: true,
+      email: true,
+      phone: true,
+      status: true,
+      cancellationRequestStatus: true,
+      cancellationRequestReason: true,
+    },
+  });
+  if (!order) throw new AppError("Order not found", 404, "ORDER_NOT_FOUND");
+  if (order.cancellationRequestStatus !== "REQUESTED") {
+    throw new AppError("This order has no pending cancellation request", 409, "NO_CANCELLATION_REQUEST");
+  }
+  if (action === "APPROVE") {
+    await cancelOrder(
+      order.id,
+      { reason: order.cancellationRequestReason || "Cancellation approved by store" },
+      { userId: actorId, isStaff: true },
+    );
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        cancellationRequestStatus: "APPROVED",
+        cancellationDecisionNote: note || null,
+      },
+    });
+  } else {
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        cancellationRequestStatus: "REJECTED",
+        cancellationDecisionNote: note || null,
+      },
+    });
+    await notify({
+      userId: order.userId,
+      email: order.email,
+      phone: order.phone,
+      isRegistered: Boolean(order.userId),
+      category: "orderUpdates",
+      type: "CANCELLATION_REJECTED",
+      title: "Cancellation request declined",
+      body: `We could not cancel order ${order.orderNumber} because it is already being prepared for delivery.${note ? ` Note: ${note}` : ""} Contact support if you need further help.`,
+      data: { orderId: order.id, orderNumber: order.orderNumber },
+    });
+  }
+  await writeAudit({
+    userId: actorId,
+    action: "order_cancellation_decided",
+    entityType: "Order",
+    entityId: order.id,
+    metadata: { orderNumber: order.orderNumber, action, note: note || null },
+  });
+  return getOrderForAdmin(order.id);
+}
+
+let expiryRunning = false;
+
+/** Cancels online-payment orders that were not paid within the configured window and restocks them. */
+export async function expireAwaitingPaymentOrders(): Promise<number> {
+  if (expiryRunning) return 0;
+  expiryRunning = true;
+  try {
+    const settings = await getSettings();
+    const minutes = settings.paymentTimeoutMinutes || 30;
+    const cutoff = new Date(Date.now() - minutes * 60 * 1000);
+    const stale = await prisma.order.findMany({
+      where: {
+        status: "AWAITING_PAYMENT",
+        paymentStatus: "PENDING",
+        placedAt: { lt: cutoff },
+      },
+      select: { id: true, orderNumber: true },
+      take: 50,
+    });
+    let expired = 0;
+    for (const order of stale) {
+      try {
+        await cancelOrder(
+          order.id,
+          { reason: `Payment was not completed within ${minutes} minutes; order expired` },
+          { isStaff: true },
+        );
+        await writeAudit({
+          action: "order_payment_expired",
+          entityType: "Order",
+          entityId: order.id,
+          metadata: { orderNumber: order.orderNumber, minutes },
+        });
+        expired += 1;
+      } catch {
+        // Another request may have processed the order concurrently.
+      }
+    }
+    return expired;
+  } finally {
+    expiryRunning = false;
+  }
 }

@@ -123,6 +123,99 @@ app.use(
   }),
 );
 app.use(cookieParser());
+
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(self), geolocation=(self), microphone=()");
+  if (req.path.startsWith("/api/")) {
+    res.setHeader("Cache-Control", "no-store");
+  }
+  next();
+});
+
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+app.use((req, res, next) => {
+  if (!MUTATING_METHODS.has(req.method)) return next();
+  const originHeader = req.headers.origin;
+  if (!originHeader) return next();
+  const host = req.headers.host ?? `localhost:${port}`;
+  const allowed = new Set([...corsOrigins, `http://${host}`, `https://${host}`]);
+  if (!allowed.has(originHeader)) {
+    res.status(403).json({
+      error: { code: "CSRF_ORIGIN_MISMATCH", message: "Request origin is not allowed" },
+    });
+    return;
+  }
+  next();
+});
+
+type RateBucket = { count: number; resetAt: number };
+const rateBuckets = new Map<string, RateBucket>();
+
+function rateRule(pathname: string): { max: number; windowMs: number; scope: string } {
+  if (pathname.startsWith("/api/auth/") || pathname.startsWith("/api/otp/") || pathname.startsWith("/api/password/")) {
+    return { max: 30, windowMs: 5 * 60 * 1000, scope: "auth" };
+  }
+  if (pathname.startsWith("/api/payments/")) {
+    return { max: 60, windowMs: 5 * 60 * 1000, scope: "payments" };
+  }
+  if (pathname.includes("/upload")) {
+    return { max: 30, windowMs: 5 * 60 * 1000, scope: "upload" };
+  }
+  if (pathname.startsWith("/api/products") || pathname.startsWith("/api/search") || pathname.startsWith("/api/categories")) {
+    return { max: 600, windowMs: 60 * 1000, scope: "catalog" };
+  }
+  return { max: 300, windowMs: 60 * 1000, scope: "general" };
+}
+
+app.use((req, res, next) => {
+  if (!req.path.startsWith("/api/")) return next();
+  const ip =
+    (typeof req.headers["x-forwarded-for"] === "string"
+      ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+      : null) ??
+    req.ip ??
+    req.socket.remoteAddress ??
+    "unknown";
+  const rule = rateRule(req.path);
+  const key = `${rule.scope}:${ip}`;
+  const now = Date.now();
+  let bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    bucket = { count: 0, resetAt: now + rule.windowMs };
+    rateBuckets.set(key, bucket);
+  }
+  bucket.count += 1;
+  const remaining = Math.max(0, rule.max - bucket.count);
+  res.setHeader("X-RateLimit-Limit", String(rule.max));
+  res.setHeader("X-RateLimit-Remaining", String(remaining));
+  res.setHeader("X-RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
+  if (bucket.count > rule.max) {
+    const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+    res.setHeader("Retry-After", String(retryAfter));
+    res.status(429).json({
+      error: {
+        code: "RATE_LIMITED",
+        message: "Too many requests. Please slow down and try again shortly.",
+        retryAfterSeconds: retryAfter,
+      },
+    });
+    return;
+  }
+  next();
+});
+
+const ratePruner = setInterval(() => {
+  const now = Date.now();
+  for (const [key, bucket] of rateBuckets) {
+    if (bucket.resetAt <= now) rateBuckets.delete(key);
+  }
+}, 60_000);
+ratePruner.unref?.();
+
 mkdirSync(uploadsRoot, { recursive: true });
 app.use(
   "/uploads",
@@ -172,4 +265,13 @@ app.use((error: unknown, _req: ExpressRequest, res: ExpressResponse, _next: Next
 
 app.listen(port, () => {
   console.log(`ShopKart backend listening on http://localhost:${port} (${registered} routes)`);
+  void import("./lib/services/orders")
+    .then((m) => m.expireAwaitingPaymentOrders())
+    .catch(() => undefined);
+  const timer = setInterval(() => {
+    void import("./lib/services/orders")
+      .then((m) => m.expireAwaitingPaymentOrders())
+      .catch(() => undefined);
+  }, 60_000);
+  timer.unref?.();
 });

@@ -15,6 +15,21 @@ export default function SearchBox({ defaultValue = "" }: { defaultValue?: string
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const blurRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const HISTORY_KEY = "shopkart:search-history";
+  const [history, setHistory] = useState<string[]>([]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const raw = window.localStorage.getItem(HISTORY_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) setHistory(list.filter((s) => typeof s === "string").slice(0, 6));
+      } catch {
+        setHistory([]);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const fetchSuggestions = useCallback(async (q: string) => {
     if (q.trim().length < 2) { setSuggestions([]); setOpen(false); return; }
@@ -39,7 +54,30 @@ export default function SearchBox({ defaultValue = "" }: { defaultValue?: string
     return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
   }, [value, fetchSuggestions]);
 
+  function saveHistory(term: string) {
+    const clean = term.trim();
+    if (!clean) return;
+    const next = [clean, ...history.filter((item) => item.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
+    setHistory(next);
+    try {
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function clearHistory() {
+    setHistory([]);
+    try {
+      window.localStorage.removeItem(HISTORY_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   function navigate(term: string) {
+    if (!term.trim()) return;
+    saveHistory(term);
     setOpen(false);
     setSuggestions([]);
     router.push(`/search?q=${encodeURIComponent(term.trim())}`);
@@ -79,7 +117,7 @@ export default function SearchBox({ defaultValue = "" }: { defaultValue?: string
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={handleKey}
-            onFocus={() => { if (suggestions.length > 0) setOpen(true); }}
+            onFocus={() => { if (suggestions.length > 0 || value.trim().length < 2) setOpen(true); }}
             onBlur={() => { blurRef.current = setTimeout(() => { setOpen(false); setActiveIndex(-1); }, 150); }}
             placeholder="Search products, brands and categories..."
             aria-label="Search products"
@@ -99,7 +137,36 @@ export default function SearchBox({ defaultValue = "" }: { defaultValue?: string
         </div>
       </form>
 
-      {(open || loading) && (
+      {open && value.trim().length < 2 && history.length > 0 && (
+        <div className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-center justify-between px-4 py-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Recent searches</span>
+            <button
+              type="button"
+              onMouseDown={(e) => { e.preventDefault(); clearHistory(); }}
+              className="text-xs text-slate-400 hover:text-orange-600"
+            >
+              Clear
+            </button>
+          </div>
+          <ul aria-label="Recent searches">
+            {history.map((term) => (
+              <li key={term}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => { e.preventDefault(); if (blurRef.current) clearTimeout(blurRef.current); navigate(term); }}
+                  className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  <span className="text-slate-400" aria-hidden="true">↺</span>
+                  {term}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(open || loading) && value.trim().length >= 2 && (
         <ul
           id="search-suggestions"
           ref={listRef}

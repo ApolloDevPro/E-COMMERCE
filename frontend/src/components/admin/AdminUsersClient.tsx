@@ -273,6 +273,34 @@ export default function AdminUsersClient({
     }
   }
 
+  async function deleteUser(user: AdminUserRow) {
+    if (
+      !window.confirm(
+        `Delete ${user.fullName}? Their personal details will be anonymised, sessions revoked and the account cannot be used again. Order records are retained.`,
+      )
+    ) {
+      return;
+    }
+    setBusyId(user.id);
+    setBanner(null);
+    try {
+      await apiJson(`/api/admin/users/${user.id}`, { method: "DELETE" });
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === user.id
+            ? { ...u, fullName: "Deleted user", email: "", phone: null, status: "DELETED", activeSessions: 0 }
+            : u,
+        ),
+      );
+      setBanner({ kind: "ok", text: `Deleted and anonymised ${user.fullName}.` });
+      router.refresh();
+    } catch (err) {
+      setBanner({ kind: "err", text: err instanceof Error ? err.message : "Could not delete the user" });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -534,6 +562,16 @@ export default function AdminUsersClient({
                           className="font-medium text-slate-500 hover:text-slate-800"
                         >
                           Sign out
+                        </button>
+                      )}
+                      {user.status !== "DELETED" && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void deleteUser(user)}
+                          className="font-medium text-red-600 hover:text-red-700"
+                        >
+                          Delete
                         </button>
                       )}
                     </div>

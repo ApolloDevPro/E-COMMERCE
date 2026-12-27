@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { apiFetch } from "@/lib/api";
+import GoogleAuthButton, { OAUTH_ERROR_MESSAGES } from "@/components/GoogleAuthButton";
 import PasswordInput from "@/components/PasswordInput";
 import { hasStaffAccess } from "@/lib/auth-access";
 import {
@@ -32,6 +33,7 @@ export default function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next");
+  const oauthError = searchParams.get("oauthError");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
@@ -40,7 +42,9 @@ export default function LoginForm() {
   const [fieldErrors, setFieldErrors] = useState<LoginFieldErrors>({});
   const [touched, setTouched] = useState<{ identifier?: boolean; password?: boolean }>({});
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    oauthError ? (OAUTH_ERROR_MESSAGES[oauthError] ?? OAUTH_ERROR_MESSAGES.oauth_failed) : null,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [notActive, setNotActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -226,6 +230,11 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={submitLogin} noValidate className="space-y-4">
+      <GoogleAuthButton
+        mode="login"
+        next={next}
+        onUnavailable={(msg) => setError(msg)}
+      />
       <div>
         <label htmlFor="identifier" className="label">Email or phone number</label>
         <input
@@ -246,7 +255,7 @@ export default function LoginForm() {
           aria-invalid={Boolean(fieldErrors.identifier)}
           aria-describedby={fieldErrors.identifier ? "identifier-error" : undefined}
           className={`input ${fieldErrors.identifier ? "input-error" : ""}`}
-          placeholder="you@example.com or 07XXXXXXXX"
+          placeholder="apollodevpro@example.com or 0777101389"
         />
         {fieldErrors.identifier && (
           <p id="identifier-error" className="mt-1 text-xs text-red-600">

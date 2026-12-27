@@ -10,6 +10,13 @@ export const config = {
   sessionCookieName: process.env.SESSION_COOKIE_NAME ?? "shopkart_session",
   guestCartCookieName:
     process.env.GUEST_CART_COOKIE_NAME ?? "shopkart_guest_cart",
+  googleOAuthCookieName: "shopkart_google_oauth",
+  googleClientId: (process.env.GOOGLE_CLIENT_ID ?? "").trim(),
+  googleClientSecret: (process.env.GOOGLE_CLIENT_SECRET ?? "").trim(),
+  googleRedirectUri: (
+    process.env.GOOGLE_REDIRECT_URI ??
+    `${(process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? "4000"}`).replace(/\/$/, "")}/api/auth/google/callback`
+  ).trim(),
   sessionTtlHours: envInt("SESSION_TTL_HOURS", 24),
   rememberMeTtlDays: envInt("REMEMBER_ME_TTL_DAYS", 30),
   loginMaxFailedAttempts: envInt("LOGIN_MAX_FAILED_ATTEMPTS", 5),

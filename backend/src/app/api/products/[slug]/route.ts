@@ -9,10 +9,11 @@ export async function GET(
 ) {
   try {
     const { slug } = await context.params;
-    const product = await getProductBySlug(slug);
     const session = await getSessionContext();
-    const wishlisted = session && session.user.status === "ACTIVE"
-      ? await isProductWishlisted(session.user.id, product.id)
+    const activeUser = session && session.user.status === "ACTIVE" ? session.user : null;
+    const product = await getProductBySlug(slug, { viewerId: activeUser?.id });
+    const wishlisted = activeUser
+      ? await isProductWishlisted(activeUser.id, product.id)
       : false;
     return ok({ ...product, wishlisted });
   } catch (error) {

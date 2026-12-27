@@ -1,4 +1,6 @@
-﻿function roundMoney(value: number): number { return Math.round((value + Number.EPSILON) * 100) / 100; }
+﻿import { createHash, timingSafeEqual } from "node:crypto";
+
+function roundMoney(value: number): number { return Math.round((value + Number.EPSILON) * 100) / 100; }
 
 export type DeliveryFeeRule = {
   baseFee: number;
@@ -72,3 +74,18 @@ export function deliveryStatusLabel(status: string): string {
     .join(" ");
 }
 
+
+export function generateDeliveryProofCode(): string {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+export function hashDeliveryProofCode(code: string): string {
+  return createHash("sha256").update(`delivery-proof:${code.trim()}`).digest("hex");
+}
+
+export function verifyDeliveryProofCode(code: string, hash: string | null | undefined): boolean {
+  if (!hash) return true;
+  const candidate = Buffer.from(hashDeliveryProofCode(code));
+  const expected = Buffer.from(hash);
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}

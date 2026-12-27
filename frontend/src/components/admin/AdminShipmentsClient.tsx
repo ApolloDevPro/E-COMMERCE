@@ -57,6 +57,37 @@ export default function AdminShipmentsClient({
   const [location, setLocation] = useState("");
   const [cashReceived, setCashReceived] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
+  const [codHandoverAmount, setCodHandoverAmount] = useState("");
+  const [codHandoverNote, setCodHandoverNote] = useState("");
+
+  async function confirmCodHandover(event: FormEvent) {
+    event.preventDefault();
+    if (!selected) return;
+    setActionBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const fresh = await apiJson<ShipmentAdmin>(
+        `/api/admin/shipments/${selected.id}/cod-handover`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            amountHanded: Number(codHandoverAmount || 0),
+            note: codHandoverNote || null,
+          }),
+        },
+      );
+      setSelected(fresh);
+      setCodHandoverAmount("");
+      setCodHandoverNote("");
+      setMessage(`COD handover recorded for ${fresh.orderNumber}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not record the COD handover.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
 
   if (prevInitial !== initial) {
     setPrevInitial(initial);
@@ -462,6 +493,46 @@ export default function AdminShipmentsClient({
                     {actionBusy ? "Updating..." : "Apply shipment update"}
                   </button>
                 </form>
+              )}
+
+              {(selected.codCollected ?? 0) > 0 && (
+                <div className="border-t border-slate-100 pt-3 text-xs">
+                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                    Cash on delivery
+                  </h3>
+                  <p className="mt-1 text-slate-600">
+                    Collected: {formatMoney(selected.codCollected ?? 0, selected.order.currency)}
+                    {selected.codHandoverAt ? ` · Handed over ${formatDate(selected.codHandoverAt)}` : " · Handover pending"}
+                  </p>
+                  {(selected.codShortfall ?? 0) > 0 && (
+                    <p className="mt-1 text-red-600">
+                      Shortfall: {formatMoney(selected.codShortfall ?? 0, selected.order.currency)}
+                      {selected.codShortfallNote ? ` — ${selected.codShortfallNote}` : ""}
+                    </p>
+                  )}
+                  {!selected.codHandoverAt && (
+                    <form onSubmit={confirmCodHandover} className="mt-2 space-y-2">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={codHandoverAmount}
+                        onChange={(e) => setCodHandoverAmount(e.target.value)}
+                        placeholder="Amount handed over"
+                        className="input"
+                      />
+                      <input
+                        value={codHandoverNote}
+                        onChange={(e) => setCodHandoverNote(e.target.value)}
+                        placeholder="Note (e.g. shortfall reason)"
+                        className="input"
+                      />
+                      <button type="submit" disabled={actionBusy} className="btn-primary w-full text-xs">
+                        {actionBusy ? "Recording..." : "Confirm COD handover"}
+                      </button>
+                    </form>
+                  )}
+                </div>
               )}
 
               {selected.events.length > 0 && (

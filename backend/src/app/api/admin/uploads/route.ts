@@ -14,6 +14,8 @@ import {
 
 const ALLOWED_FOLDERS = new Set(["products", "categories", "brands", "banners"]);
 
+import { containsMalwareSignature } from "@/lib/uploads";
+
 export async function POST(request: Request) {
   try {
     const form = await request.formData().catch(() => null);
@@ -54,6 +56,9 @@ export async function POST(request: Request) {
         415,
         "UNSUPPORTED_IMAGE_TYPE",
       );
+    }
+    if (containsMalwareSignature(buffer)) {
+      throw new AppError("The upload was rejected by the security scanner", 422, "MALWARE_DETECTED");
     }
 
     const detectedExt = IMAGE_MIME_TYPES[detected];

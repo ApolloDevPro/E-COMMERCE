@@ -10,6 +10,8 @@ export type CouponRule = {
   value: number;
   minSubtotal?: number | null;
   maxDiscount?: number | null;
+  /** When a coupon is restricted to certain products/categories, the discount only applies to this amount. */
+  applicableSubtotal?: number | null;
 };
 
 export type CartTotals = {
@@ -42,12 +44,16 @@ export function isValidQuantity(quantity: unknown, max = MAX_LINE_QUANTITY): boo
 export function computeCouponDiscount(subtotal: number, coupon?: CouponRule | null): number {
   if (!coupon) return 0;
   if (coupon.minSubtotal && subtotal < coupon.minSubtotal) return 0;
+  const base =
+    coupon.applicableSubtotal !== null && coupon.applicableSubtotal !== undefined
+      ? Math.min(subtotal, Math.max(0, coupon.applicableSubtotal))
+      : subtotal;
   let discount =
-    coupon.type === "PERCENT" ? subtotal * (coupon.value / 100) : coupon.value;
+    coupon.type === "PERCENT" ? base * (coupon.value / 100) : coupon.value;
   if (coupon.maxDiscount && coupon.maxDiscount > 0) {
     discount = Math.min(discount, coupon.maxDiscount);
   }
-  discount = Math.min(discount, subtotal);
+  discount = Math.min(discount, base);
   return roundMoney(Math.max(0, discount));
 }
 

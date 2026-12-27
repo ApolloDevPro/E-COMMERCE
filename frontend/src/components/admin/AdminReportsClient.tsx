@@ -257,16 +257,22 @@ export default function AdminReportsClient({
   const [data, setData] = useState(initial);
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
+  const [period, setPeriod] = useState<"daily" | "weekly" | "monthly" | "annual">("daily");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load(nextFrom: string, nextTo: string) {
+  async function load(
+    nextFrom: string,
+    nextTo: string,
+    nextPeriod: "daily" | "weekly" | "monthly" | "annual" = period,
+  ) {
     setBusy(true);
     setError(null);
     try {
       const params = new URLSearchParams();
       if (nextFrom) params.set("from", nextFrom);
       if (nextTo) params.set("to", nextTo);
+      params.set("period", nextPeriod);
       const qs = params.toString();
       setData(await apiJson<ReportData>(`/api/admin/reports${qs ? `?${qs}` : ""}`));
     } catch (err) {
@@ -288,7 +294,8 @@ export default function AdminReportsClient({
   }
 
   const presets = buildPresets();
-  const csvHref = `${API_URL}/api/admin/reports?format=csv&from=${data.range.fromDate}&to=${data.range.toDate}`;
+  const csvHref = `${API_URL}/api/admin/reports?format=csv&period=${period}&from=${data.range.fromDate}&to=${data.range.toDate}`;
+  const xlsHref = `${API_URL}/api/admin/reports?format=xls&period=${period}&from=${data.range.fromDate}&to=${data.range.toDate}`;
   const { summary, comparison, delivery, inventory } = data;
 
   const dailyMax = data.daily.reduce((max, d) => Math.max(max, d.netRevenue), 0);
@@ -432,10 +439,15 @@ export default function AdminReportsClient({
             </button>
             <a
               href={csvHref}
-              download
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/30 bg-white/15 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/25 sm:text-sm"
+            >
+              CSV
+            </a>
+            <a
+              href={xlsHref}
               className="inline-flex items-center gap-1.5 rounded-lg bg-orange-500 px-3.5 py-2 text-xs font-semibold text-white shadow-lg shadow-purple-950/30 transition hover:bg-orange-400 sm:text-sm"
             >
-              Download CSV
+              Excel
             </a>
           </div>
         </div>
@@ -468,6 +480,26 @@ export default function AdminReportsClient({
             onChange={(e) => setTo(e.target.value)}
             className="input"
           />
+        </div>
+        <div>
+          <label htmlFor="rep-period" className="mb-1 block text-xs font-semibold text-slate-600">
+            Group by
+          </label>
+          <select
+            id="rep-period"
+            value={period}
+            onChange={(e) => {
+              const next = e.target.value as "daily" | "weekly" | "monthly" | "annual";
+              setPeriod(next);
+              void load(from, to, next);
+            }}
+            className="input"
+          >
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+            <option value="annual">Annual</option>
+          </select>
         </div>
         <button type="submit" disabled={busy} className="btn-primary text-sm">
           {busy ? "Loading..." : "Apply range"}

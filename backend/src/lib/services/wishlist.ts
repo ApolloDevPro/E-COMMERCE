@@ -325,3 +325,68 @@ export async function isProductWishlisted(userId: string, productId: string) {
   });
   return count > 0;
 }
+
+// ---------------------------------------------------------------- Wishlist alerts (FR-9.2)
+
+export async function notifyWishlistPriceDrop(
+  productId: string,
+  oldPrice: number,
+  newPrice: number,
+) {
+  if (newPrice >= oldPrice) return;
+  const { notify } = await import("@/lib/services/notifications");
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { id: true, name: true, slug: true, currency: true },
+  });
+  if (!product) return;
+  const items = await prisma.wishlistItem.findMany({
+    where: { productId },
+    select: { wishlist: { select: { userId: true } } },
+  });
+  const userIds = Array.from(new Set(items.map((i) => i.wishlist.userId)));
+  await Promise.all(
+    userIds.map((userId) =>
+      notify({
+        userId,
+        category: "wishlistAlerts",
+        type: "WISHLIST_PRICE_DROP",
+        title: "Price drop on a wishlist item",
+        body: `${product.name} is now ${product.currency} ${newPrice.toLocaleString()} (was ${product.currency} ${oldPrice.toLocaleString()}).`,
+        data: { productId: product.id, productSlug: product.slug, url: `/products/${product.slug}` },
+      }),
+    ),
+  );
+}
+
+export async function notifyWishlistBackInStock(variantId: string) {
+  const { notify } = await import("@/lib/services/notifications");
+  const variant = await prisma.productVariant.findUnique({
+    where: { id: variantId },
+    select: { id: true, productId: true, product: { select: { id: true, name: true, slug: true } } },
+  });
+  if (!variant) return;
+  const items = await prisma.wishlistItem.findMany({
+    where: {
+      OR: [{ variantId }, { productId: variant.productId, variantId: null }],
+    },
+    select: { wishlist: { select: { userId: true } } },
+  });
+  const userIds = Array.from(new Set(items.map((i) => i.wishlist.userId)));
+  await Promise.all(
+    userIds.map((userId) =>
+      notify({
+        userId,
+        category: "wishlistAlerts",
+        type: "WISHLIST_BACK_IN_STOCK",
+        title: "Wishlist item is back in stock",
+        body: `${variant.product.name} is available again. Grab it before it sells out!`,
+        data: {
+          productId: variant.product.id,
+          productSlug: variant.product.slug,
+          url: `/products/${variant.product.slug}`,
+        },
+      }),
+    ),
+  );
+}

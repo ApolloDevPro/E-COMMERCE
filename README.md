@@ -271,6 +271,38 @@ Key admin permissions:
 
 ---
 
+## Release 1 Additions (Gap Closure)
+
+The following features from the Release 1 FRS scope were added on top of the base platform. See [`docs/API.md`](docs/API.md) for the new endpoint reference.
+
+### Storefront
+- **Homepage**: flash sale section with live countdown, popular and recommended shelves, value propositions, customer testimonials, FAQ preview, newsletter subscription form, and recently viewed products (stored in the browser).
+- **Discovery**: grid/list catalog toggle, recent search history in the search box, typo-tolerant search, related suggestions.
+- **Product pages**: product-specific SEO title/description and Open Graph image, share buttons (copy link, WhatsApp, Facebook, X), full review submission with photo/video uploads (verified-purchase badge), helpful votes, abuse reporting, and store replies.
+- **SEO & content**: dynamic `/pages/[slug]` informational pages, `/faqs`, `/sitemap.xml`, `/robots.txt`, and metadata driven by store settings.
+- **Orders**: printable/receipt download (with EFRIS-style tax invoice number when enabled), reorder to cart, post-confirmation cancellation request flow, return evidence uploads with drop-off/pickup scheduling, inspection appeal flow, and refund destination OTP verification for customers and guests.
+
+### Admin Dashboard
+- **Users**: delete/anonymise a user account (`DELETE /api/admin/users/[id]`) while preserving order records; profile edit.
+- **Roles (`/admin/roles`)**: permission matrix editor for every role except the locked super administrator role.
+- **Settings**: storefront/regional/operations section — country, districts, languages, timezone, maintenance message, newsletter/flash-sale controls, return shipping fee/free-return toggle, delivery attempt cap, payment timeout, social links, WhatsApp, SEO defaults, EFRIS toggle/TIN.
+- **Reports**: daily/weekly/monthly/annual grouping plus CSV, Excel (`.xls`) and print/PDF export.
+- **Shipments**: proof-of-delivery fields (photo/signature/code) and cash-on-delivery handover with shortfall tracking.
+- **Returns & Refunds**: customer pickup/drop-off preferences, appeal review actions, and refund destination verification status before processing.
+- **Reviews**: abuse reports API for moderation.
+
+### Backend Services & Security
+- Notification delivery retries (3 attempts with backoff) and suspicious-login security notifications.
+- Rider portal APIs and page (`/rider`) for assigned shipments, delivery proof capture, failed-attempt handling with automatic return after the configured maximum attempts.
+- Inventory batches (expiry tracking), stock transfers and stock reconciliation endpoints.
+- Coupon eligibility scoping (allowed users, first-order-only, product/category scope).
+- Security headers, CSRF origin validation, in-memory rate limiting on auth/payment/upload/general/catalog scopes, malware-signature checks on uploads, and awaiting-payment order expiry.
+- Database backup/restore script: `npm run db:backup` and `npm run db:restore -- <file>` (uses local `pg_dump`/`psql` or the `shopkart-db` Docker container). Backups are written to `backend/backups/`.
+
+> **Integration caveat**: mobile money/card gateways and EFRIS are configuration- and reconciliation-level integrations in this build. Live provider credentials and the EFRIS API client are not bundled; EFRIS-style invoice numbers are generated locally when `efrisEnabled` is on.
+
+---
+
 ## Troubleshooting
 
 - **Backend API unavailable / `503` on frontend**: ensure PostgreSQL is running (`docker compose up -d` in `backend/`) and the backend server is listening on `http://localhost:4000`.

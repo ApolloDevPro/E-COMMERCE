@@ -1,9 +1,9 @@
-import { z } from "zod";
+﻿import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { AppError } from "@/lib/http";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/audit";
-import { deliveryStatusLabel } from "@/lib/delivery";
+import { deliveryStatusLabel, generateDeliveryProofCode, hashDeliveryProofCode } from "@/lib/delivery";
 import { notify } from "@/lib/services/notifications";
 import { cancelOrder, updateOrderStatus } from "@/lib/services/orders";
 
@@ -423,6 +423,8 @@ const shipmentInclude = {
       placedAt: true,
       shippingAddress: true,
       deliveryInstructions: true,
+      userId: true,
+      isGuest: true,
     },
   },
   rider: { select: { id: true, fullName: true, phone: true, vehicleType: true, vehiclePlate: true } },
@@ -447,11 +449,20 @@ function toShipmentView(s: ShipmentWithRelations) {
     recipientName: s.recipientName,
     destination: s.destination,
     attempts: s.attempts,
+    maxAttempts: s.maxAttempts,
     failureReason: s.failureReason,
     dispatchDate: s.dispatchDate,
     estimatedDeliveryAt: s.estimatedDeliveryAt,
     deliveredAt: s.deliveredAt,
     proofNote: s.proofNote,
+    proofPhotoUrl: s.proofPhotoUrl,
+    proofSignature: s.proofSignature,
+    hasProofCode: Boolean(s.proofCode),
+    codCollected: s.codCollected !== null ? Number(s.codCollected) : null,
+    codHandoverAt: s.codHandoverAt,
+    codHandoverById: s.codHandoverById,
+    codShortfall: s.codShortfall !== null ? Number(s.codShortfall) : null,
+    codShortfallNote: s.codShortfallNote,
     createdAt: s.createdAt,
     rider: s.rider,
     order: {
@@ -688,7 +699,122 @@ export async function updateShipmentStatus(
       data: { location: input.location },
     });
   }
+
+  if (input.status === "OUT_FOR_DELIVERY") {
+    const current = await prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: {
+        proofCode: true,
+        order: { select: { orderNumber: true, userId: true, email: true, phone: true, customerName: true } },
+      },
+    });
+    if (current && !current.proofCode) {
+      const code = generateDeliveryProofCode();
+      await prisma.shipment.update({
+        where: { id: shipmentId },
+        data: { proofCode: hashDeliveryProofCode(code) },
+      });
+      await notify({
+        userId: current.order.userId,
+        email: current.order.email,
+        phone: current.order.phone,
+        category: "orderUpdates",
+        type: "DELIVERY_PROOF_CODE",
+        title: "Delivery verification code",
+        body: `Share this code with the delivery rider only when you receive order ${current.order.orderNumber}: ${code}. Do not share it before your items arrive.`,
+        data: { orderNumber: current.order.orderNumber },
+      });
+    }
+  }
+
+  if (input.status === "FAILED") {
+    const after = await prisma.shipment.findUnique({
+      where: { id: shipmentId },
+      select: { attempts: true, maxAttempts: true, status: true },
+    });
+    if (after && after.status === "FAILED" && after.attempts >= (after.maxAttempts || 3)) {
+      return updateShipmentStatus(
+        shipmentId,
+        {
+          status: "RETURNED",
+          note: `Maximum delivery attempts (${after.maxAttempts || 3}) reached; parcel returning to store`,
+          riderId: input.riderId,
+        },
+        actor,
+      );
+    }
+  }
   return getShipment(shipmentId);
+}
+
+export const codHandoverSchema = z.object({
+  amountHanded: z.coerce.number().nonnegative(),
+  note: z.string().trim().max(500).optional().nullable(),
+});
+
+export async function handoverCod(
+  shipmentId: string,
+  input: z.infer<typeof codHandoverSchema>,
+  actorId: string,
+) {
+  const shipment = await prisma.shipment.findUnique({
+    where: { id: shipmentId },
+    select: {
+      id: true,
+      trackingNumber: true,
+      status: true,
+      codCollected: true,
+      codHandoverAt: true,
+      order: { select: { id: true, orderNumber: true, paymentMethod: true, grandTotal: true, currency: true } },
+    },
+  });
+  if (!shipment) throw new AppError("Shipment not found", 404, "SHIPMENT_NOT_FOUND");
+  if (shipment.status !== "DELIVERED") {
+    throw new AppError("Cash can only be handed over for delivered shipments", 409, "SHIPMENT_NOT_DELIVERED");
+  }
+  if (shipment.codHandoverAt) {
+    throw new AppError("Cash for this shipment has already been handed over", 409, "COD_ALREADY_HANDED_OVER");
+  }
+  const expected = shipment.codCollected !== null
+    ? Number(shipment.codCollected)
+    : shipment.order.paymentMethod === "CASH_ON_DELIVERY"
+      ? Number(shipment.order.grandTotal)
+      : 0;
+  const handed = Math.round((input.amountHanded + Number.EPSILON) * 100) / 100;
+  const shortfall = Math.round(Math.max(0, expected - handed) * 100) / 100;
+  const updated = await prisma.shipment.update({
+    where: { id: shipmentId },
+    data: {
+      codHandoverAt: new Date(),
+      codHandoverById: actorId,
+      codShortfall: shortfall,
+      codShortfallNote: input.note || null,
+    },
+    include: shipmentInclude,
+  });
+  await writeAudit({
+    userId: actorId,
+    action: "cod_handover",
+    entityType: "Shipment",
+    entityId: shipmentId,
+    metadata: {
+      orderNumber: shipment.order.orderNumber,
+      expected,
+      handed,
+      shortfall,
+      note: input.note || null,
+    },
+  });
+  if (shortfall > 0) {
+    await notify({
+      category: "orderUpdates",
+      type: "COD_SHORTFALL",
+      title: "COD shortfall recorded",
+      body: `Shipment ${shipment.trackingNumber} (order ${shipment.order.orderNumber}) has a cash shortfall of ${shortfall.toFixed(2)} ${shipment.order.currency}. Expected ${expected.toFixed(2)}, received ${handed.toFixed(2)}.${input.note ? ` Note: ${input.note}` : ""}`,
+      data: { shipmentId, orderId: shipment.order.id, shortfall },
+    });
+  }
+  return toShipmentView(updated);
 }
 
 export async function listActiveRidersForAssignment() {
@@ -699,3 +825,4 @@ export async function listActiveRidersForAssignment() {
   });
   return riders;
 }
+

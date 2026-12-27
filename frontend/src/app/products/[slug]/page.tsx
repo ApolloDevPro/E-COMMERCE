@@ -4,7 +4,10 @@ import type { Metadata } from "next";
 import ProductCard from "@/components/ProductCard";
 import ProductGallery from "@/components/ProductGallery";
 import ProductPurchase from "@/components/ProductPurchase";
-import { formatMoney, availabilityText, formatDay } from "@/lib/format";
+import ProductReviews from "@/components/ProductReviews";
+import RecentlyViewedTracker from "@/components/RecentlyViewedTracker";
+import ShareButtons from "@/components/ShareButtons";
+import { formatMoney, availabilityText } from "@/lib/format";
 import { ServerApiError, serverApi } from "@/lib/server-api";
 import type { ProductDetail } from "@/lib/types";
 
@@ -19,8 +22,13 @@ export async function generateMetadata({
       `/api/products/${encodeURIComponent(slug)}`,
     );
     return {
-      title: product.name,
-      description: product.description.slice(0, 160),
+      title: product.metaTitle || product.name,
+      description: product.metaDescription || product.description.slice(0, 160),
+      openGraph: {
+        title: product.metaTitle || product.name,
+        description: product.metaDescription || product.description.slice(0, 160),
+        images: product.images[0]?.url ? [{ url: product.images[0].url }] : undefined,
+      },
     };
   } catch {
     return { title: "Product not found" };
@@ -175,29 +183,45 @@ export default async function ProductPage({
         <h2 className="text-lg font-bold text-slate-900">
           Customer reviews {product.ratingCount > 0 && `(${product.ratingCount})`}
         </h2>
-        {product.reviews.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-500">There are no approved reviews for this product yet.</p>
-        ) : (
-          <div className="mt-3 grid gap-4 md:grid-cols-2">
-            {product.reviews.map((review) => (
-              <article key={review.id} className="card p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-semibold text-slate-900">{review.author}</span>
-                  <span className="text-xs text-slate-400">{formatDay(review.createdAt)}</span>
-                </div>
-                <p className="mt-1 text-amber-500" aria-label={`${review.rating} out of 5 stars`}>
-                  {"★".repeat(review.rating)}
-                  {"☆".repeat(5 - review.rating)}
-                </p>
-                {review.title && (
-                  <p className="mt-1 text-sm font-semibold text-slate-800">{review.title}</p>
-                )}
-                <p className="mt-1 text-sm text-slate-600">{review.body}</p>
-              </article>
-            ))}
-          </div>
-        )}
+        <div className="mt-3">
+          <ShareButtons title={product.name} url={`/products/${product.slug}`} />
+        </div>
+        <ProductReviews slug={product.slug} initialReviews={product.reviews} />
       </section>
+
+      <RecentlyViewedTracker
+        product={{
+          id: product.id,
+          name: product.name,
+          slug: product.slug,
+          currentPrice: product.currentPrice,
+          price: product.price,
+          discountPrice: product.discountPrice,
+          discountPercent: product.discountPercent,
+          currency: product.currency,
+          sku: product.sku,
+          status: product.status,
+          isFeatured: product.isFeatured,
+          ratingAvg: product.ratingAvg,
+          ratingCount: product.ratingCount,
+          salesCount: product.salesCount,
+          image: product.images[0]
+            ? { url: product.images[0].url, alt: product.images[0].alt }
+            : null,
+          category: {
+            id: product.category.id,
+            name: product.category.name,
+            slug: product.category.slug,
+          },
+          brand: product.brand,
+          inStock: product.inStock,
+          totalStock: product.variants.reduce((sum, v) => sum + v.stockQuantity, 0),
+          availability: product.availability,
+          colors: [],
+          sizes: [],
+          createdAt: product.createdAt,
+        }}
+      />
 
       {product.related.length > 0 && (
         <section className="mt-10 sm:mt-12">

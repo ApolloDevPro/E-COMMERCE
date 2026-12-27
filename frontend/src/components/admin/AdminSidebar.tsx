@@ -59,7 +59,7 @@ const NAV_GROUPS: Array<{ label: string; hrefs: string[] }> = [
   { label: "Content", hrefs: ["/admin/banners", "/admin/content"] },
   {
     label: "Administration",
-    hrefs: ["/admin/users", "/admin/audit-logs", "/admin/settings"],
+    hrefs: ["/admin/users", "/admin/roles", "/admin/audit-logs", "/admin/settings"],
   },
 ];
 

@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { apiFetch } from "@/lib/api";
+import GoogleAuthButton, { OAUTH_ERROR_MESSAGES } from "@/components/GoogleAuthButton";
 import PasswordInput from "@/components/PasswordInput";
 import {
   type RegisterFieldErrors,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/auth-validation";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 type Verification = {
@@ -21,6 +23,8 @@ type Verification = {
 };
 
 export default function RegisterForm() {
+  const searchParams = useSearchParams();
+  const oauthError = searchParams.get("oauthError");
   const [form, setForm] = useState<RegisterFormValues>({
     fullName: "",
     email: "",
@@ -31,7 +35,9 @@ export default function RegisterForm() {
   });
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<keyof RegisterFormValues, boolean>>>({});
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    oauthError ? (OAUTH_ERROR_MESSAGES[oauthError] ?? OAUTH_ERROR_MESSAGES.oauth_failed) : null,
+  );
   const [details, setDetails] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [verifications, setVerifications] = useState<Verification[] | null>(null);
@@ -197,6 +203,10 @@ export default function RegisterForm() {
 
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
+      <GoogleAuthButton
+        mode="register"
+        onUnavailable={(msg) => setError(msg)}
+      />
       <div>
         <label htmlFor="fullName" className="label">Full name</label>
         <input
@@ -217,7 +227,7 @@ export default function RegisterForm() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="email" className="label">Email address (optional)</label>
+          <label htmlFor="email" className="label">Email address</label>
           <input
             id="email"
             type="email"
@@ -228,7 +238,7 @@ export default function RegisterForm() {
             aria-invalid={Boolean(fieldErrors.email)}
             aria-describedby={fieldErrors.email ? "email-error" : undefined}
             className={`input ${fieldErrors.email ? "input-error" : ""}`}
-            placeholder="you@example.com"
+            placeholder="apollodevpro@example.com"
           />
           {fieldErrors.email && (
             <p id="email-error" className="mt-1 text-xs text-red-600">
@@ -237,7 +247,7 @@ export default function RegisterForm() {
           )}
         </div>
         <div>
-          <label htmlFor="phone" className="label">Phone number (optional)</label>
+          <label htmlFor="phone" className="label">Phone number</label>
           <input
             id="phone"
             type="tel"
@@ -248,7 +258,7 @@ export default function RegisterForm() {
             aria-invalid={Boolean(fieldErrors.phone)}
             aria-describedby={fieldErrors.phone ? "phone-error" : undefined}
             className={`input ${fieldErrors.phone ? "input-error" : ""}`}
-            placeholder="07XXXXXXXX"
+            placeholder="0777101389"
           />
           {fieldErrors.phone && (
             <p id="phone-error" className="mt-1 text-xs text-red-600">
@@ -258,7 +268,7 @@ export default function RegisterForm() {
         </div>
       </div>
       <p className="-mt-2 text-xs text-slate-500">
-        Enter an email address, a phone number, or both. At least one is required.
+        Enter an Email address, a Phone number
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -326,7 +336,7 @@ export default function RegisterForm() {
             className="mt-0.5 h-4 w-4 rounded border-slate-300"
           />
           <span>
-            I agree to the ShopKart Terms &amp; Conditions and Privacy Policy (version 2026-12-v1).
+            I agree to the Terms &amp; Conditions and Privacy Policy.
           </span>
         </label>
         {fieldErrors.acceptTerms && (

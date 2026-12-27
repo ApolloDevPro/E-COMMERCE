@@ -13,7 +13,47 @@ export const IMAGE_MIME_TYPES: Record<string, string> = {
   "image/gif": "gif",
 };
 
+export const VIDEO_MIME_TYPES: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+};
+
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+
+export function detectVideoMime(buffer: Buffer): string | null {
+  if (buffer.length >= 12) {
+    const brand = buffer.subarray(4, 8).toString("ascii");
+    if (brand === "ftyp") return "video/mp4";
+  }
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x1a &&
+    buffer[1] === 0x45 &&
+    buffer[2] === 0xdf &&
+    buffer[3] === 0xa3
+  ) {
+    return "video/webm";
+  }
+  return null;
+}
+
+/**
+ * Lightweight malware / active-content signature screening for uploads.
+ * This is not a replacement for a dedicated antivirus engine, but blocks
+ * EICAR test files and common web-shell/injected-script payloads.
+ */
+export function containsMalwareSignature(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, Math.min(buffer.length, 64 * 1024)).toString("latin1");
+  if (head.includes("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR")) return true;
+  const lower = head.toLowerCase();
+  return (
+    lower.includes("<?php") ||
+    lower.includes("<%") ||
+    lower.includes("<script") ||
+    lower.includes("javascript:")
+  );
+}
 
 export function detectImageMime(buffer: Buffer): string | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
