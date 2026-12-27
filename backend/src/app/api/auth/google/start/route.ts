@@ -46,7 +46,7 @@ export async function GET(request: Request) {
 
   response.cookies.set(config.googleOAuthCookieName, cookiePayload, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: config.cookieSameSite,
     secure: config.isProduction,
     path: "/",
     maxAge: 600,

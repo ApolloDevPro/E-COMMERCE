@@ -5,6 +5,8 @@ export function envInt(name: string, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+const isProduction = process.env.NODE_ENV === "production";
+
 export const config = {
   appUrl: process.env.APP_URL ?? "http://localhost:3000",
   sessionCookieName: process.env.SESSION_COOKIE_NAME ?? "shopkart_session",
@@ -24,7 +26,8 @@ export const config = {
   otpTtlMinutes: envInt("OTP_TTL_MINUTES", 10),
   otpMaxAttempts: envInt("OTP_MAX_ATTEMPTS", 5),
   taxRateBps: envInt("TAX_RATE_BPS", 0),
-  isProduction: process.env.NODE_ENV === "production",
+  isProduction,
+  cookieSameSite: (isProduction ? "none" : "lax") as "none" | "lax",
   exposeDevCodes:
     process.env.NODE_ENV !== "production" &&
     process.env.EXPOSE_DEV_CODES !== "false",

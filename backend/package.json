@@ -5,12 +5,14 @@
     "type": "module",
     "scripts": {
         "dev": "tsx watch --env-file=.env src/server.ts",
-        "start": "tsx --env-file=.env src/server.ts",
+        "start": "tsx src/server.ts",
+        "postinstall": "prisma generate",
         "typecheck": "tsc --noEmit",
         "db:generate": "prisma generate",
         "db:migrate": "prisma migrate dev",
         "db:deploy": "prisma migrate deploy",
         "db:seed": "node --env-file=.env prisma/seed.mjs",
+        "db:seed:prod": "node prisma/seed.mjs",
         "db:backup": "node --env-file=.env scripts/backup.mjs",
         "db:restore": "node --env-file=.env scripts/backup.mjs --restore",
         "test": "node --test tests/*.test.mjs"
@@ -22,6 +24,8 @@
         "cors": "^2.8.5",
         "express": "^5.1.0",
         "nodemailer": "^11.1.0",
+        "prisma": "^6.19.3",
+        "tsx": "^4.20.6",
         "zod": "^3.25.76"
     },
     "devDependencies": {
@@ -29,8 +33,6 @@
         "@types/cors": "^2.8.19",
         "@types/express": "^5.0.3",
         "@types/node": "^20",
-        "prisma": "^6.19.3",
-        "tsx": "^4.20.6",
         "typescript": "^5"
     }
 }

@@ -33,7 +33,7 @@ export function setGuestCartCookie(
   if (owner.isNewGuest && owner.guestToken) {
     response.cookies.set(config.guestCartCookieName, owner.guestToken, {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: config.cookieSameSite,
       secure: config.isProduction,
       path: "/",
       maxAge: 30 * 24 * 60 * 60,
