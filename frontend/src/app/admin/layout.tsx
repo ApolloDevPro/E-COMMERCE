@@ -87,7 +87,7 @@ export default async function AdminLayout({
   ];
 
   return (
-    <div className="admin-bleed -my-3 flex h-[calc(100vh-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
+    <div className="admin-bleed admin-shell -my-3 flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-sm">
       <AdminHeader
         items={navItems}
         adminName={me.data.fullName}

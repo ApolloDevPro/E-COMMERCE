@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type AdminNavItem = {
   href: string;
@@ -213,9 +213,19 @@ function NavIcon({ name }: { name: AdminNavItem["icon"] }) {
 export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const mobileNavRef = useRef<HTMLElement>(null);
 
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+
+  useEffect(() => {
+    const nav = mobileNavRef.current;
+    const active = nav?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!nav || !active) return;
+    const target =
+      active.offsetLeft - nav.offsetLeft - nav.clientWidth / 2 + active.clientWidth / 2;
+    nav.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
+  }, [pathname]);
 
   const grouped = NAV_GROUPS.map((group) => ({
     label: group.label,
@@ -234,23 +244,29 @@ export default function AdminSidebar({ items }: { items: AdminNavItem[] }) {
     <aside className={`shrink-0 lg:h-full ${collapsed ? "lg:w-16" : "lg:w-64"}`}>
       {/* Mobile horizontal tab bar */}
       <nav
+        ref={mobileNavRef}
         aria-label="Admin navigation"
-        className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-white/15 bg-gradient-to-r from-[#0d9488] via-[#0f766e] to-[#115e59] px-3 py-2.5 sm:px-4 lg:hidden"
+        className="admin-tabs flex shrink-0 gap-1.5 overflow-x-auto border-t border-white/15 bg-gradient-to-r from-[#0d9488] via-[#0f766e] to-[#115e59] px-3 py-2.5 sm:px-4 lg:hidden"
       >
-        {items.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
-              isActive(item.href)
-                ? "bg-white text-teal-900 shadow-sm"
-                : "border border-white/20 bg-white/15 text-white hover:bg-white/25"
-            }`}
-          >
-            <NavIcon name={item.icon} />
-            {item.label}
-          </Link>
-        ))}
+        {items.map((item) => {
+          const active = isActive(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              data-active={active ? "true" : undefined}
+              className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                active
+                  ? "bg-white text-teal-900 shadow-sm"
+                  : "border border-white/20 bg-white/15 text-white hover:bg-white/25"
+              }`}
+            >
+              <NavIcon name={item.icon} />
+              {item.label}
+            </Link>
+          );
+        })}
       </nav>
 
       {/* Desktop sidebar */}

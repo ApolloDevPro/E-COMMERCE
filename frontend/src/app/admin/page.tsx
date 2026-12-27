@@ -294,7 +294,7 @@ function SectionHeading({
   linkLabel?: string;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-slate-200/80 px-5 py-4">
+    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-slate-200/80 px-4 py-4 sm:px-5">
       <div className="min-w-0">
         <h2 className="text-sm font-bold tracking-tight text-slate-900">{title}</h2>
         {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
@@ -302,7 +302,7 @@ function SectionHeading({
       {href && linkLabel && (
         <Link
           href={href}
-          className="shrink-0 text-xs font-semibold text-orange-600 transition hover:text-orange-700"
+          className="shrink-0 whitespace-nowrap text-xs font-semibold text-orange-600 transition hover:text-orange-700"
         >
           {linkLabel} &rarr;
         </Link>
@@ -517,9 +517,9 @@ export default async function AdminPage({
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1400px] space-y-5">
+    <div className="mx-auto w-full max-w-[1400px] space-y-4 sm:space-y-5">
       {/* Hero header */}
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#6d28d9] via-[#9333ea] to-[#c026d3] px-5 py-6 shadow-xl shadow-purple-900/25 sm:px-8 sm:py-7">
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#6d28d9] via-[#9333ea] to-[#c026d3] px-4 py-5 shadow-xl shadow-purple-900/25 sm:px-8 sm:py-7">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -right-24 -top-28 h-72 w-72 rounded-full bg-orange-400/30 blur-3xl"
@@ -530,7 +530,7 @@ export default async function AdminPage({
         />
         <div className="relative flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 className="text-xl font-bold tracking-tight text-white sm:text-3xl">
               Welcome back, {me.data.fullName.split(" ")[0]}
             </h1>
             <p className="mt-1.5 max-w-xl text-sm text-purple-50/90">
@@ -600,14 +600,14 @@ export default async function AdminPage({
                     <Icon name={card.icon} />
                   </span>
                 </div>
-                <p className="mt-3 truncate text-2xl font-black tracking-tight text-slate-900 sm:text-[26px]">
+                <p className="mt-3 break-words text-2xl font-black tracking-tight text-slate-900 sm:text-[26px]">
                   {card.value}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">{card.hint}</p>
               </>
             );
             const className =
-              "group card p-5 transition duration-200 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-md";
+              "group card p-4 transition duration-200 hover:-translate-y-0.5 hover:border-orange-200 hover:shadow-md sm:p-5";
             return card.href ? (
               <Link key={card.label} href={card.href} className={className}>
                 {body}
@@ -625,14 +625,14 @@ export default async function AdminPage({
       {commerce && (
         <div className="grid gap-4 xl:grid-cols-3">
           <div className="card overflow-hidden xl:col-span-2">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/80 px-5 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200/80 px-4 py-4 sm:gap-4 sm:px-5">
               <div>
                 <h2 className="text-sm font-bold tracking-tight text-slate-900">Sales overview</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Paid orders and revenue over the last 7 days
                 </p>
               </div>
-              <div className="flex items-center gap-5 sm:gap-7">
+              <div className="flex items-center gap-4 sm:gap-7">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                     7-day revenue
@@ -652,7 +652,7 @@ export default async function AdminPage({
                 </div>
               </div>
             </div>
-            <div className="p-5">
+            <div className="p-4 sm:p-5">
               {salesTrend.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-500">
                   Sales trend will appear once live metrics load.
@@ -666,13 +666,13 @@ export default async function AdminPage({
                   <div className="relative">
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-0 flex h-44 flex-col justify-between"
+                      className="pointer-events-none absolute inset-x-0 top-0 flex h-36 flex-col justify-between sm:h-44"
                     >
                       {[0, 1, 2, 3].map((line) => (
                         <span key={line} className="block border-t border-dashed border-slate-200/80" />
                       ))}
                     </div>
-                    <div className="relative flex h-44 items-end gap-2 sm:gap-4">
+                    <div className="relative flex h-36 items-end gap-1 sm:h-44 sm:gap-4">
                       {salesTrend.map((day, index) => {
                         const pct = maxRevenue > 0 ? (day.revenue / maxRevenue) * 100 : 0;
                         const isToday = index === salesTrend.length - 1;
@@ -696,13 +696,13 @@ export default async function AdminPage({
                             </div>
                             <div className="text-center">
                               <span
-                                className={`block text-[11px] font-semibold ${
+                                className={`block text-[10px] font-semibold sm:text-[11px] ${
                                   isToday ? "text-orange-600" : "text-slate-500"
                                 }`}
                               >
                                 {day.label}
                               </span>
-                              <span className="block text-[10px] text-slate-400">
+                              <span className="hidden text-[10px] text-slate-400 sm:block">
                                 {day.orders} {day.orders === 1 ? "order" : "orders"}
                               </span>
                             </div>
@@ -756,7 +756,7 @@ export default async function AdminPage({
                   </>
                 );
                 const className =
-                  "group flex items-center gap-3 px-5 py-3 transition " +
+                  "group flex items-center gap-3 px-4 py-3 transition sm:px-5 " +
                   (item.href ? "hover:bg-slate-50/80" : "");
                 return item.href ? (
                   <Link key={item.label} href={item.href} className={className}>
@@ -791,12 +791,14 @@ export default async function AdminPage({
               <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 {card.label}
               </p>
-              <p className="mt-1 text-3xl font-black tracking-tight text-slate-900">{card.value}</p>
+              <p className="mt-1 text-2xl font-black tracking-tight text-slate-900 sm:text-3xl">
+                {card.value}
+              </p>
               <p className="mt-1 text-xs text-slate-500">{card.hint}</p>
             </>
           );
           const className =
-            "card p-5 transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md";
+            "card p-4 transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md sm:p-5";
           return card.href ? (
             <Link key={card.label} href={card.href} className={className}>
               {body}
@@ -896,7 +898,7 @@ export default async function AdminPage({
             {data?.inventory.alerts.slice(0, 6).map((alert) => (
               <div
                 key={alert.id}
-                className="flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50/70"
+                className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50/70 sm:px-5"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span
@@ -1029,7 +1031,7 @@ export default async function AdminPage({
           <div className="divide-y divide-slate-100">
             {(!data || data.topProducts.length === 0) && <EmptyState>No active products yet.</EmptyState>}
             {data?.topProducts.map((product, index) => (
-              <div key={product.id} className="flex items-center gap-3 px-5 py-3 transition hover:bg-slate-50/70">
+              <div key={product.id} className="flex items-center gap-2.5 px-4 py-3 transition hover:bg-slate-50/70 sm:gap-3 sm:px-5">
                 <span className="w-5 shrink-0 text-center text-xs font-bold text-slate-400">
                   {index + 1}
                 </span>
@@ -1053,7 +1055,7 @@ export default async function AdminPage({
                   </p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-sm font-bold text-slate-900">
+                  <p className="text-xs font-bold text-slate-900 sm:text-sm">
                     {formatMoney(product.currentPrice, product.currency)}
                   </p>
                   {product.isFeatured && (
@@ -1079,7 +1081,7 @@ export default async function AdminPage({
             {data?.recentUsers.map((user) => (
               <div
                 key={user.id}
-                className="flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50/70"
+                className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50/70 sm:px-5"
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">
@@ -1115,7 +1117,7 @@ export default async function AdminPage({
             {data.recentActivity.slice(0, 8).map((log, index) => (
               <div
                 key={log.id}
-                className={`flex items-center justify-between gap-3 px-5 py-3 transition hover:bg-slate-50/70 ${
+                className={`flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50/70 sm:px-5 ${
                   index % 2 === 0 ? "sm:border-r sm:border-slate-100" : ""
                 } ${index < 2 ? "" : "sm:border-t sm:border-slate-100"}`}
               >
