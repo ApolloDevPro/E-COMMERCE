@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     if (merged) {
       response.cookies.set(config.guestCartCookieName, "", {
         httpOnly: true,
-        sameSite: config.cookieSameSite,
+        sameSite: "lax",
         secure: config.isProduction,
         path: "/",
         maxAge: 0,

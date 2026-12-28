@@ -52,7 +52,7 @@ function redirectWithError(mode: "login" | "register", code: string): NextRespon
   const response = NextResponse.redirect(`${base}/${mode}?oauthError=${encodeURIComponent(code)}`);
   response.cookies.set(config.googleOAuthCookieName, "", {
     httpOnly: true,
-    sameSite: config.cookieSameSite,
+    sameSite: "lax",
     secure: config.isProduction,
     path: "/",
     maxAge: 0,
@@ -145,7 +145,7 @@ export async function GET(request: Request) {
     setSessionCookie(response, result.token, result.expiresAt);
     response.cookies.set(config.googleOAuthCookieName, "", {
       httpOnly: true,
-      sameSite: config.cookieSameSite,
+      sameSite: "lax",
       secure: config.isProduction,
       path: "/",
       maxAge: 0,
@@ -153,7 +153,7 @@ export async function GET(request: Request) {
     if (merged) {
       response.cookies.set(config.guestCartCookieName, "", {
         httpOnly: true,
-        sameSite: config.cookieSameSite,
+        sameSite: "lax",
         secure: config.isProduction,
         path: "/",
         maxAge: 0,

@@ -3,9 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-export const uploadsRoot = process.env.UPLOADS_DIR
-  ? path.resolve(process.env.UPLOADS_DIR)
-  : path.resolve(here, "..", "..", "uploads");
+export const uploadsRoot = path.resolve(here, "..", "..", "uploads");
 export const bannerUploadsDir = path.join(uploadsRoot, "banners");
 
 export const IMAGE_MIME_TYPES: Record<string, string> = {

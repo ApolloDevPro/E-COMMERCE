@@ -46,7 +46,7 @@ export function setSessionCookie(
 ): void {
   response.cookies.set(config.sessionCookieName, token, {
     httpOnly: true,
-    sameSite: config.cookieSameSite,
+    sameSite: "lax",
     secure: config.isProduction,
     path: "/",
     expires: expiresAt,
@@ -56,7 +56,7 @@ export function setSessionCookie(
 export function clearSessionCookie(response: NextResponse): void {
   response.cookies.set(config.sessionCookieName, "", {
     httpOnly: true,
-    sameSite: config.cookieSameSite,
+    sameSite: "lax",
     secure: config.isProduction,
     path: "/",
     maxAge: 0,
