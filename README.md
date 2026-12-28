@@ -15,9 +15,11 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
   - **Best sellers**
   - **New arrivals**
 - **Catalog, search & discovery**: full-text search with suggestions, category/brand/price/rating/availability filters, sorting, and pagination across `/shop`, `/deals`, `/best-sellers`, `/new-arrivals`, `/search`, `/category/[slug]`, and `/brand/[slug]`.
-- **Product pages & shopping**: variant selection, image gallery, reviews, quick-add to cart, persistent guest/user cart with save-for-later & coupon support, and multiple/shareable wishlists.
+- **Product pages & shopping**: variant selection, image gallery, reviews, quick-add to cart, persistent guest/user cart with save-for-later & coupon support, and multiple/shareable wishlists. Marketplace products display their **Sold by** verified seller card.
+- **Marketplace discovery**: seller-owned products are only listed publicly after seller and product approval, and the footer links to the **Sell on ShopKart** seller onboarding page (`/seller`).
 - **Checkout & payments (`/checkout`)**: guest and signed-in checkout, delivery method/zone selection with live fee preview, coupon review, payment method choice (MTN MoMo, Airtel Money, card, bank transfer, cash on delivery), order placement with idempotency, and payment instructions with dev simulation for pending mobile money/card payments.
-- **Orders & tracking**: order history (`/orders`), order detail with status timeline, payment retry/simulation, cancellation, return requests (`/orders/[orderNumber]`), and guest order tracking via email OTP (`/orders/track`).
+- **Orders & tracking**: order history (`/orders`), order detail with status timeline, per-seller parcels/sub-orders with individual shipment tracking, payment retry/simulation, cancellation, return requests (`/orders/[orderNumber]`), and guest order tracking via email OTP (`/orders/track`).
+- **Account portals**: signed-in accounts link to their own **Seller portal** (`/seller`), and riders see a **Rider portal** (`/rider`) shortcut.
 - **Notifications (`/notifications`)**: in-app notification centre for order, payment, return and account updates.
 - **Support (`/support`, `/contact`)**: contact form, signed-in ticket list with replies/close, and guest support requests.
 - **Accounts & security**: email/phone registration, verification OTPs, password reset, optional 2FA, session management, login history, address book, preferences, data export, and account deletion requests.
@@ -33,7 +35,8 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
 - **Hero Banners (`/admin/banners`)**: full banner management with image uploads, scheduling, themes, targeting, live previews, and analytics.
 - **Users & Roles (`/admin/users`, `/admin/users/[id]`)**: server-side search/filter/pagination, user creation, account status/unlock/session actions, user detail view (orders, addresses, login history), and RBAC role assignment (`roles:manage` permission required).
 - **Audit Logs (`/admin/audit-logs`)**: searchable, paginated activity log with entity & date-range filters, IP addresses, metadata detail modal, and CSV export.
-- **Orders (`/admin/orders`, `/admin/orders/[id]`)**: filter by status/payment/search (including header search `?q=`), CSV export, printable invoice view, inspect items/totals/status history, advance fulfilment statuses, assign riders, record cash on delivery, and cancel orders.
+- **Orders (`/admin/orders`, `/admin/orders/[id]`)**: filter by status/payment/search (including header search `?q=`), CSV export, printable invoice view, inspect items/totals/status history, advance fulfilment statuses, assign riders, record cash on delivery, cancel orders, and view multi-seller **Seller parcels** and per-parcel shipments.
+- **Marketplace (`/admin/sellers`)**: permission-gated tabs for seller applications/directory (review documents, payout account, products, orders, ledger, payouts; approve/reject/suspend/reinstate/close), seller product approvals, commission rules (platform/category/seller rate with effective dates), and seller payout requests (approve, reject, process, mark paid/failed with ledger reversal).
 - **Payments (`/admin/payments`)**: confirm or reject manual mobile money/bank payments.
 - **Inventory (`/admin/inventory`)**: stock levels with low/out-of-stock filters, manual stock adjustments, movement ledger, suppliers and purchase orders (create/approve/receive).
 - **Delivery (`/admin/delivery`, `/admin/shipments`)**: delivery methods, zones and riders management; shipment list, rider assignment and delivery status updates with tracking events.
@@ -42,6 +45,14 @@ ShopKart is a full-stack e-commerce web application built for online retail in U
 - **Reports (`/admin/reports`)**: date-range sales, payments, refunds, returns, customer and inventory reports with CSV export.
 - **Settings (`/admin/settings`)**: store profile, operating status, currency, tax, return window, COD limit, guest checkout and enabled payment methods.
 - **Pages & FAQs (`/admin/content`)**: manage informational pages (SEO metadata, publish state) and FAQs.
+
+### Seller Portal (`/seller`)
+- **Onboarding**: accept the versioned seller agreement, submit a business application (profile, district/city, category focus, tax ID, logo and supporting documents) and track `PENDING`/`APPROVED`/`REJECTED`/`SUSPENDED`/`CLOSED` status with rejection reasons and re-apply when rejected.
+- **Dashboard**: seller KPIs, recent orders, low-stock alerts and finance summary.
+- **Products & inventory**: create/edit products with image uploads (up to 8), variants, pricing, stock thresholds and specifications; submit for admin approval; track approval/status badges; bulk stock editing in Inventory mode; delete (archives products that have order history).
+- **Orders**: view orders containing the seller's items as sub-orders, expand items/customer/shipping details, advance (`PROCESSING`, `PACKED`, `DELIVERED`), record parcel handover (`RIDER_COLLECTION`, `HUB_DROP_OFF`, `SELLER_DELIVERY`), and cancel with a reason.
+- **Earnings & payouts**: available/pending balance, lifetime net earnings, sales and commission totals, payout history, ledger entries, payout request (minimum UGX 10,000), payout account setup with OTP verification, and seller sales report CSV export.
+- **Performance & profile**: product reviews with rating distribution, business profile editing, logo upload, and business document management.
 
 ---
 
@@ -63,23 +74,24 @@ E-COMMERCE/
 ├── backend/
 │   ├── docker-compose.yml        # PostgreSQL 16 container (default host port 5433)
 │   ├── prisma/
-│   │   ├── schema.prisma         # Database schema (Users, RBAC, Catalog, Cart, Wishlists, Coupons, Banners)
-│   │   ├── migrations/           # Prisma migrations
-│   │   └── seed.mjs              # Idempotent dev seed (users, RBAC, categories, brands, products, banners)
+│   │   ├── schema.prisma         # Database schema (Users, RBAC, Catalog, Sellers/Payouts, Cart, Wishlists, Coupons, Banners)
+│   │   ├── migrations/           # Prisma migrations (including R2 marketplace)
+│   │   └── seed.mjs              # Idempotent dev seed (users, RBAC, categories, brands, products, banners, sellers)
 │   ├── src/
 │   │   ├── server.ts             # Express entry point (auto-loads app/api/**/route.ts)
-│   │   ├── app/api/              # REST API routes (auth, me, products, cart, wishlists, hero, admin)
-│   │   ├── lib/                  # Prisma client, auth/RBAC, services, pricing, uploads, validation
+│   │   ├── app/api/              # REST API routes (auth, me, products, cart, wishlists, hero, seller, rider, admin)
+│   │   ├── lib/                  # Prisma client, auth/RBAC, services (seller, seller-finance, orders…), pricing, uploads, validation
 │   │   └── shims/                # Request cookie/NextResponse adapters for route handlers
-│   ├── tests/                    # Unit tests (banners, pricing, validation)
-│   ├── uploads/                  # Uploaded media (e.g., banners)
+│   ├── tests/                    # Unit tests (banners, pricing, validation, seller helpers)
+│   ├── uploads/                  # Uploaded media (banners, products, seller assets)
 │   ├── .env.example
 │   └── package.json
 ├── frontend/
 │   ├── src/
-│   │   ├── app/                  # Next.js App Router pages (storefront + /admin)
+│   │   ├── app/                  # Next.js App Router pages (storefront + /admin, /seller, /rider)
 │   │   ├── components/           # Storefront components (HeroCarousel, ProductShelf, CategoryShelf, etc.)
-│   │   │   └── admin/            # AdminSidebar & CRUD client components
+│   │   │   ├── admin/            # AdminSidebar, CRUD & marketplace admin client components
+│   │   │   └── seller/           # Seller portal client components & onboarding
 │   │   └── lib/                  # API helpers (api.ts, server-api.ts), formatting, shared types
 │   ├── .env.example
 │   └── package.json
@@ -182,8 +194,11 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 | **Super Admin / Admin** | `admin@shopkart.ug` | `Admin#ShopKart2026` |
 | **Customer** | `customer@shopkart.ug` | `Customer#ShopKart2026` |
 | **Delivery rider** | `rider@shopkart.ug` | `Rider#ShopKart2026` |
+| **Approved seller** | `seller@shopkart.ug` | `Seller#ShopKart2026` |
 
 - Sign in to the **Admin Dashboard** at **http://localhost:3001/login?next=/admin** (then navigate to `/admin`).
+- Manage seller applications, product approvals, commission rules and payouts at **http://localhost:3001/admin/sellers**.
+- Sign in to the **Seller Portal** at **http://localhost:3001/seller** with the seller account (seeded business: Nile Gadgets & Style). The seeded seller comes with an approved account, payout account and products.
 - Always override `SEED_ADMIN_PASSWORD` and `SEED_CUSTOMER_PASSWORD` and set `EXPOSE_DEV_CODES=false` outside local development.
 
 ---
@@ -199,6 +214,7 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
 - **Checkout, Orders & Payments**: `/api/checkout/preview`, `/api/orders`, `/api/orders/:id`, `/api/orders/:id/cancel`, `/api/orders/track`, `/api/orders/track/verify`, `/api/orders/track/:orderNumber`, `/api/payments/initiate`, `/api/payments/:reference`, `/api/payments/:reference/simulate`, `/api/payments/callback`
 - **Returns, Notifications & Support**: `/api/returns`, `/api/returns/:id`, `/api/notifications`, `/api/notifications/:id/read`, `/api/notifications/read-all`, `/api/support/contact`, `/api/support/tickets`, `/api/support/tickets/:id`, `/api/support/tickets/:id/messages`, `/api/support/tickets/:id/close`
 - **Storefront content**: `/api/settings/public`, `/api/pages/:slug`, `/api/faqs`
+- **Seller Portal (`/api/seller`, ownership-scoped)**: `/api/seller/agreement`, `/api/seller/apply`, `/api/seller/me`, `/api/seller/profile`, `/api/seller/dashboard`, `/api/seller/uploads`, `/api/seller/documents` (+ `/:id`), `/api/seller/products` (+ `/:id`, `/:id/submit`, `/:id/variants/:variantId`), `/api/seller/orders` (+ `/:id`, `/:id/status`, `/:id/handover`, `/:id/cancel`), `/api/seller/finance`, `/api/seller/payouts`, `/api/seller/payout-account` (+ `/verify`), `/api/seller/reviews`, `/api/seller/reports/sales`
 - **Admin (RBAC-protected)**:
   - `GET /api/admin/overview` — live KPIs (including commerce snapshot), inventory alerts, top products, recent users, audit logs
   - `/api/admin/products`, `/api/admin/products/:id`, `/api/admin/products/:id/status`, `/api/admin/products/bulk`, `/api/admin/products/import`
@@ -221,6 +237,9 @@ Seeded by `backend/prisma/seed.mjs` (when `SEED_*` env vars are not overridden):
   - `/api/admin/support/tickets`, `/api/admin/support/tickets/:id` (`messages`)
   - `GET /api/admin/reports` (`?format=csv` for export)
   - `/api/admin/settings`, `/api/admin/pages`, `/api/admin/pages/:id`, `/api/admin/faqs`, `/api/admin/faqs/:id`
+  - **Marketplace**: `/api/admin/sellers` (+ `/:id`, `/:id/decision`), `/api/admin/seller-products` (+ `/:id/decision`), `/api/admin/seller-commissions` (+ `/:id`), `/api/admin/seller-payouts` (+ `/:id/decision`)
+
+See [`docs/API.md`](docs/API.md) for full Release 2 marketplace request/response details.
 
 ---
 
@@ -238,9 +257,13 @@ Key admin permissions:
 - `refunds:manage` — Manage refunds
 - `inventory:manage` — Stock adjustments, suppliers and purchase orders
 - `deliveries:manage` — Delivery methods, zones, riders and shipments
+- `sellers:manage` — Seller applications, seller directory/decisions and commission rules
+- `payouts:manage` — Seller payout requests and payout decisions (granted to Finance Officer)
 - `support:manage` — Support ticket inbox
 - `settings:manage` — Store settings
 - `reports:view` — Admin dashboard overview and reports
+
+The `SELLER` role carries no staff permissions; `/api/seller/*` routes are authorized by ownership of the seller record instead. `catalogue:manage` also governs seller product approvals.
 
 ---
 
@@ -257,7 +280,7 @@ Key admin permissions:
 | `npm run db:generate` | Regenerate Prisma Client |
 | `npm run db:migrate` | Run/create development migrations |
 | `npm run db:deploy` | Apply migrations in production |
-| `npm run db:seed` | Seed RBAC roles, demo accounts, catalog, coupons, and hero banners |
+| `npm run db:seed` | Seed RBAC roles, demo accounts, catalog, coupons, hero banners, and the marketplace seller |
 
 ### Frontend (`cd frontend`)
 
@@ -300,6 +323,35 @@ The following features from the Release 1 FRS scope were added on top of the bas
 - Database backup/restore script: `npm run db:backup` and `npm run db:restore -- <file>` (uses local `pg_dump`/`psql` or the `shopkart-db` Docker container). Backups are written to `backend/backups/`.
 
 > **Integration caveat**: mobile money/card gateways and EFRIS are configuration- and reconciliation-level integrations in this build. Live provider credentials and the EFRIS API client are not bundled; EFRIS-style invoice numbers are generated locally when `efrisEnabled` is on.
+
+---
+
+## Release 2 Additions (Marketplace & Sellers)
+
+Implements the Release 2 FRS **Marketplace & sellers** scope on top of Release 1. See [`docs/API.md`](docs/API.md) for all new endpoints and payloads.
+
+### Seller lifecycle & onboarding
+- Versioned seller agreement acceptance and seller application/re-application with business profile, district/city, category focus, tax ID, logo, and supporting documents (`BUSINESS_REGISTRATION`, `TAX_ID`, `NATIONAL_ID`, `TRADING_LICENSE`, `BANK_STATEMENT`, `OTHER`).
+- Admin decisions: `APPROVE`, `REJECT` (reason required), `SUSPEND`, `REINSTATE`, `CLOSE` (permanent). Seller statuses: `PENDING`, `APPROVED`, `REJECTED`, `SUSPENDED`, `CLOSED`.
+- Suspended/closed sellers are removed from public catalog visibility; approved products of suspended sellers are hidden from storefront queries.
+
+### Seller products & approval
+- Seller-created products start as `DRAFT` with approval status `NOT_SUBMITTED`; submitting moves them to `PENDING`; admin approval (`catalogue:manage`) makes them `APPROVED` + `ACTIVE`.
+- Editing an approved product resets it to `PENDING`/`INACTIVE` for re-review. Products with existing order items are archived (`INACTIVE`) rather than deleted.
+- Uploads use `POST /api/seller/uploads` with folder `products` or `sellers` (JPEG/PNG/WebP/GIF, up to 5 MB, malware-screened).
+
+### Seller orders, finance & payouts
+- Master orders are split into one `SellerOrder` per seller (`${orderNumber}-S{n}`), with pro-rata item discount/shipping allocation, commission snapshots per item, parcel handover methods (`RIDER_COLLECTION`, `HUB_DROP_OFF`, `SELLER_DELIVERY`), sub-order status updates and cancellations.
+- Seller ledger tracks sales, commission, refunds, cancellations, payouts and payout reversals; seller finance summary exposes available/pending balance and lifetime net earnings.
+- Payout requests require a verified payout account (OTP verification via `POST /api/seller/payout-account/verify`) and a minimum of UGX 10,000. Payout statuses: `REQUESTED`, `APPROVED`, `REJECTED`, `PROCESSING`, `PAID`, `FAILED`; rejection/failure credits a ledger reversal.
+- Seller sales report (`GET /api/seller/reports/sales`) with CSV download (UTF-8 BOM) for a date range.
+
+### Marketplace administration
+- `/admin/sellers` page with permission-gated tabs: **Applications**, **Sellers**, **Commission rules** (`sellers:manage`), **Product approvals** (`catalogue:manage`), **Seller payouts** (`payouts:manage`).
+- Seller detail modal shows profile, documents, payout account, commission rules, products, orders, ledger and payouts, plus decision controls.
+- Commission rules are scoped to platform, category or seller with rate %, active flag, effective date window and note.
+
+> **Integration caveat**: seller payouts are recorded, approved, processed and reconciled in the ledger; live mobile money/bank disbursement APIs and automated KYC verification are not bundled in this build.
 
 ---
 

@@ -27,7 +27,8 @@ export type AdminNavItem = {
     | "reviews"
     | "banners"
     | "users"
-    | "audit";
+    | "audit"
+    | "sellers";
 };
 
 const NAV_GROUPS: Array<{ label: string; hrefs: string[] }> = [
@@ -55,6 +56,7 @@ const NAV_GROUPS: Array<{ label: string; hrefs: string[] }> = [
       "/admin/reviews",
     ],
   },
+  { label: "Marketplace", hrefs: ["/admin/sellers"] },
   { label: "Insights", hrefs: ["/admin/reports"] },
   { label: "Content", hrefs: ["/admin/banners", "/admin/content"] },
   {
@@ -120,6 +122,12 @@ function NavIcon({ name }: { name: AdminNavItem["icon"] }) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-4 w-4 shrink-0" aria-hidden="true">
           <rect x="3" y="5" width="18" height="14" rx="2" />
           <path strokeLinecap="round" strokeLinejoin="round" d="m3 15 5-5 4 4 3-3 6 6" />
+        </svg>
+      );
+    case "sellers":
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" className="h-4 w-4 shrink-0" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M4 9.5 5.5 4h13L20 9.5M4 9.5a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0M5 12v8h14v-8M9.5 20v-5h5v5" />
         </svg>
       );
     case "users":

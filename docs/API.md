@@ -1,4 +1,4 @@
-# ShopKart API Reference (Release 1 Additions)
+# ShopKart API Reference (Release 1 & Release 2 Additions)
 
 Base URL: `http://localhost:4000`
 
@@ -75,6 +75,68 @@ All inventory endpoints require `inventory:manage`.
 | GET | `/api/admin/roles` | Roles with permissions, user counts, and `permissions` catalogue; permission `roles:manage` |
 | PATCH | `/api/admin/roles/[code]` | Replace role permissions (`{ permissions: string[] }`); `SUPER_ADMIN` is locked |
 | GET | `/api/admin/reports?from=&to=&period=daily|weekly|monthly|annual&format=json|csv|xls` | Sales/ops reports with grouped series; `xls` returns an Excel-compatible HTML workbook |
+
+## Marketplace & Sellers (Release 2)
+
+### Seller Portal (`/api/seller/*`)
+All routes require a signed-in session; every query is scoped to the caller's own `Seller` record (ownership isolation, no staff permission required). Seeded seller: `seller@shopkart.ug`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/seller/agreement` | Current seller agreement (`version`, `title`, `updatedAt`, `summary`, `sections`) — public route, session optional |
+| POST | `/api/seller/agreement` | Accept the current agreement (`{ version, accepted: true }`) |
+| POST | `/api/seller/apply` | Submit or re-apply as a seller (`{ businessName, businessType?, description, businessPhone, businessEmail?, businessAddress, district, city, categoryFocus?, website?, taxId?, logoUrl?, documents?, agreementAccepted: true }`). Creates/updates a `PENDING` application |
+| GET | `/api/seller/me` | Seller profile, status, agreement state, documents, payout account, dashboard-ready summary (404 if no application yet) |
+| PATCH | `/api/seller/profile` | Update business profile (`businessName?`, `businessType?`, `description?`, `businessPhone?`, `businessEmail?`, `businessAddress?`, `district?`, `city?`, `categoryFocus?`, `website?`, `taxId?`, `logoUrl?`) |
+| POST | `/api/seller/uploads` | Multipart image upload for seller/product media (`file`, `folder=products|sellers`) — JPEG/PNG/WebP/GIF up to 5 MB, malware-scanned; returns `{ url, filename, folder, size, type }` |
+| GET | `/api/seller/dashboard` | Seller overview: status, KPIs, recent orders, low stock, finance summary |
+| GET | `/api/seller/products?search=&status=&approvalStatus=&page=&pageSize=` | Seller's own products (draft/active/inactive/archived + approval status) |
+| POST | `/api/seller/products` | Create product (`{ name, sku?, description, categoryId, brandId?, price, discountPrice?, weightGrams?, specifications?, images?, variants? }`). Starts `DRAFT` + `NOT_SUBMITTED` |
+| GET | `/api/seller/products/[id]` | Owned product detail |
+| PATCH | `/api/seller/products/[id]` | Update owned product (partial; images array replaces all; editing an approved product returns it to review where required) |
+| DELETE | `/api/seller/products/[id]` | Delete draft/unsold product; archived instead when order references exist |
+| POST | `/api/seller/products/[id]/submit` | Submit draft/rejected product for admin approval (`PENDING`) |
+| PATCH | `/api/seller/products/[id]/variants/[variantId]` | Update variant stock (`{ stockQuantity, isActive?, lowStockThreshold? }`) |
+| GET | `/api/seller/orders?status=&search=&page=&pageSize=` | Seller's sub-orders (`SellerOrder`) derived from multi-seller master orders |
+| GET | `/api/seller/orders/[id]` | Owned sub-order detail with items, shipment/handover info and allowed actions |
+| POST | `/api/seller/orders/[id]/status` | Advance sub-order (`{ status: "PROCESSING"|"PACKED"|"DELIVERED", note?, cashReceived? }`; `DELIVERED` allowed for seller-delivery flow) |
+| POST | `/api/seller/orders/[id]/handover` | Record parcel handover (`{ method: "RIDER_COLLECTION"|"HUB_DROP_OFF"|"SELLER_DELIVERY", note?, proofUrl?, parcelCount? }`) |
+| POST | `/api/seller/orders/[id]/cancel` | Cancel owned sub-order (`{ reason }`, min 4 chars) |
+| GET | `/api/seller/finance` | Balance, pending clearance, lifetime net earned, sales, commission, net order value, order count, pending payouts, min payout, payout account, payouts, ledger |
+| GET | `/api/seller/payouts` | Finance summary subset: balance, pending payouts, min payout, payout account, payouts |
+| POST | `/api/seller/payouts` | Request payout (`{ amount, note? }`); min UGX 10,000, requires sufficient balance and verified payout account. Debits ledger immediately |
+| GET | `/api/seller/payout-account` | Current payout account plus any pending change |
+| PUT | `/api/seller/payout-account` | Request payout account change (`{ provider: "MTN_MOBILE_MONEY"|"AIRTEL_MONEY"|"BANK_TRANSFER", accountName, accountNumber, branchName? }`) — sends OTP for verification |
+| POST | `/api/seller/payout-account/verify` | Verify payout account change (`{ code, token? }`) |
+| GET | `/api/seller/reviews?page=&pageSize=` | Reviews for the seller's products with average/distribution stats |
+| GET | `/api/seller/reports/sales?from=YYYY-MM-DD&to=YYYY-MM-DD&format=json|csv` | Seller sales report; `csv` downloads BOM-prefixed file with parcel code, order number, dates, statuses, payment, units, gross, discount, commission and net earnings |
+| POST | `/api/seller/documents` | Add business document (`{ type: "BUSINESS_REGISTRATION"|"TAX_ID"|"NATIONAL_ID"|"TRADING_LICENSE"|"BANK_STATEMENT"|"OTHER", title, fileUrl }`) |
+| DELETE | `/api/seller/documents/[id]` | Remove own document |
+
+Seller statuses: `PENDING`, `APPROVED`, `REJECTED`, `SUSPENDED`, `CLOSED`. Seller products start `approvalStatus` = `NOT_SUBMITTED` and must be approved by an admin before they become `ACTIVE` and publicly visible. Public catalog visibility requires `approvalStatus = APPROVED` and seller `status = APPROVED`.
+
+### Admin Marketplace (`/api/admin/*`)
+Staff permissions: `sellers:manage` (seller applications, profiles, decisions and commission rules), `catalogue:manage` (seller product approval queue and decisions), `payouts:manage` (seller payout listing and decisions).
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/admin/sellers?search=&status=&page=&pageSize=` | Seller directory/applications (`status`: `PENDING|APPROVED|REJECTED|SUSPENDED|CLOSED`). Permission `sellers:manage` |
+| GET | `/api/admin/sellers/[id]` | Seller detail: profile, documents, payout account, products, orders, ledger, payouts, commission rules. Permission `sellers:manage` |
+| POST | `/api/admin/sellers/[id]/decision` | Decide seller (`{ action: "APPROVE"|"REJECT"|"SUSPEND"|"REINSTATE"|"CLOSE", reason? }`). `REJECT` requires reason; `CLOSE` is permanent. Permission `sellers:manage` |
+| GET | `/api/admin/seller-products?search=&approvalStatus=&page=&pageSize=` | Seller product approval queue (`approvalStatus` default `PENDING`; accepts `ALL`). Permission `catalogue:manage` |
+| POST | `/api/admin/seller-products/[id]/decision` | Approve/reject seller product (`{ action: "APPROVE"|"REJECT", reason? }`; `REJECT` requires reason). Permission `catalogue:manage` |
+| GET | `/api/admin/seller-commissions` | List commission rules (platform/category/seller-scoped, active flag, effective dates, rate %) |
+| POST | `/api/admin/seller-commissions` | Create rule (`{ sellerId?, categoryId?, rate, isActive?, effectiveFrom?, effectiveTo?, note? }`). Permission `sellers:manage` |
+| PATCH | `/api/admin/seller-commissions/[id]` | Update rule (partial of create payload). Permission `sellers:manage` |
+| DELETE | `/api/admin/seller-commissions/[id]` | Delete rule. Permission `sellers:manage` |
+| GET | `/api/admin/seller-payouts?status=&page=&pageSize=` | Payout requests (`status`: `REQUESTED|APPROVED|REJECTED|PROCESSING|PAID|FAILED`) with seller and account snapshot. Permission `payouts:manage` |
+| POST | `/api/admin/seller-payouts/[id]/decision` | Decide payout (`{ action: "APPROVE"|"REJECT"|"PROCESS"|"MARK_PAID"|"MARK_FAILED", note? }`). Transitions: `APPROVE` REQUESTED→APPROVED; `REJECT` REQUESTED|APPROVED→REJECTED (reason required, ledger reversal); `PROCESS` APPROVED→PROCESSING; `MARK_PAID` APPROVED|PROCESSING→PAID; `MARK_FAILED` APPROVED|PROCESSING→FAILED (reason required, ledger reversal). Permission `payouts:manage` |
+
+### Multi-seller orders & shipments
+- Checkout splits a master order into one `SellerOrder` per seller, with code `/parcel code` `${orderNumber}-S{n}` and tracking `${trackingNumber}-S{n}`. Item discounts and shipping are allocated pro-rata (`allocateByWeight`), and each order item snapshots its commission rate.
+- `GET /api/orders/[idOrNumber]` and admin order detail responses now include `subOrders` (one per seller, with grand total, commission, net, handover fields) and `shipments` (multiple `ShipmentSummary` entries with `sellerOrderId`); `shipment` remains as the first shipment for backward compatibility.
+- Seller earnings are credited to the seller ledger when a sub-order is delivered/completed; refunds/cancellations reverse the corresponding entries. Payout requests debit the ledger (`PAYOUT:<reference>`) and rejected/failed payouts credit a `PAYOUT_REVERSAL` entry.
+- Seller-facing product review and public catalog responses are unchanged in shape except `seller` metadata on product detail/cards, and public brand/category product counts only include publicly visible products (`sellerId IS NULL` or approved seller + approved product).
 
 ## Security & Rate Limits
 - Security headers are added to all API responses (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store`).

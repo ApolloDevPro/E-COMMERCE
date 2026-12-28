@@ -34,6 +34,14 @@ import {
   type PaymentView,
 } from "@/lib/services/payments";
 import { devOtpPayload, issueOtp, verifyOtp } from "@/lib/services/otp";
+import {
+  allocateByWeight,
+  commissionRateFor,
+  creditSellerOrderEarning,
+  loadCommissionRules,
+  restoreOrderItemsStock,
+  syncMasterOrderStatus,
+} from "@/lib/services/seller-finance";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const GUEST_TOKEN_TTL_MS = 30 * DAY_MS;
@@ -84,22 +92,32 @@ function orderNumberFor(now: Date): string {
   return `SK-${y}${m}${d}-${randomBytes(3).toString("hex").toUpperCase()}`;
 }
 
+const shipmentSummaryInclude = {
+  events: { orderBy: { createdAt: "desc" } },
+  rider: {
+    select: {
+      id: true,
+      fullName: true,
+      phone: true,
+      vehicleType: true,
+      vehiclePlate: true,
+    },
+  },
+} satisfies Prisma.ShipmentInclude;
+
 const orderInclude = {
   items: { orderBy: { createdAt: "asc" } },
   payments: { orderBy: { createdAt: "desc" } },
   statusHistory: { orderBy: { createdAt: "asc" } },
-  shipment: {
+  shipments: {
+    orderBy: { createdAt: "asc" },
+    include: shipmentSummaryInclude,
+  },
+  sellerOrders: {
+    orderBy: { createdAt: "asc" },
     include: {
-      events: { orderBy: { createdAt: "desc" } },
-      rider: {
-        select: {
-          id: true,
-          fullName: true,
-          phone: true,
-          vehicleType: true,
-          vehiclePlate: true,
-        },
-      },
+      seller: { select: { id: true, businessName: true, slug: true, status: true } },
+      handoverLogs: { orderBy: { createdAt: "desc" } },
     },
   },
   deliveryMethod: { select: { id: true, name: true, code: true } },
@@ -114,6 +132,45 @@ const orderInclude = {
 export type OrderWithRelations = Prisma.OrderGetPayload<{ include: typeof orderInclude }>;
 
 export type OrderView = ReturnType<typeof toOrderView>;
+
+type OrderShipment = OrderWithRelations["shipments"][number];
+
+function toShipmentSummary(shipment: OrderShipment) {
+  return {
+    id: shipment.id,
+    sellerOrderId: shipment.sellerOrderId,
+    trackingNumber: shipment.trackingNumber,
+    status: shipment.status,
+    statusLabel: deliveryStatusLabel(shipment.status),
+    methodName: shipment.methodName,
+    zoneName: shipment.zoneName,
+    recipientName: shipment.recipientName,
+    destination: shipment.destination,
+    attempts: shipment.attempts,
+    failureReason: shipment.failureReason,
+    dispatchDate: shipment.dispatchDate,
+    estimatedDeliveryAt: shipment.estimatedDeliveryAt,
+    deliveredAt: shipment.deliveredAt,
+    proofNote: shipment.proofNote,
+    createdAt: shipment.createdAt,
+    rider: shipment.rider
+      ? {
+          id: shipment.rider.id,
+          fullName: shipment.rider.fullName,
+          phone: shipment.rider.phone,
+          vehicleType: shipment.rider.vehicleType,
+          vehiclePlate: shipment.rider.vehiclePlate,
+        }
+      : null,
+    events: shipment.events.map((e) => ({
+      id: e.id,
+      status: e.status,
+      description: e.description,
+      location: e.location,
+      createdAt: e.createdAt,
+    })),
+  };
+}
 
 export function toOrderView(
   order: OrderWithRelations,
@@ -164,6 +221,8 @@ export function toOrderView(
       id: item.id,
       productId: item.productId,
       variantId: item.variantId,
+      sellerId: item.sellerId,
+      sellerOrderId: item.sellerOrderId,
       productName: item.productName,
       productSlug: item.productSlug,
       variantTitle: item.variantTitle,
@@ -230,41 +289,45 @@ export function toOrderView(
       note: h.note,
       createdAt: h.createdAt,
     })),
-    shipment: order.shipment
-      ? {
-          id: order.shipment.id,
-          trackingNumber: order.shipment.trackingNumber,
-          status: order.shipment.status,
-          statusLabel: deliveryStatusLabel(order.shipment.status),
-          methodName: order.shipment.methodName,
-          zoneName: order.shipment.zoneName,
-          recipientName: order.shipment.recipientName,
-          destination: order.shipment.destination,
-          attempts: order.shipment.attempts,
-          failureReason: order.shipment.failureReason,
-          dispatchDate: order.shipment.dispatchDate,
-          estimatedDeliveryAt: order.shipment.estimatedDeliveryAt,
-          deliveredAt: order.shipment.deliveredAt,
-          proofNote: order.shipment.proofNote,
-          createdAt: order.shipment.createdAt,
-          rider: order.shipment.rider
-            ? {
-                id: order.shipment.rider.id,
-                fullName: order.shipment.rider.fullName,
-                phone: order.shipment.rider.phone,
-                vehicleType: order.shipment.rider.vehicleType,
-                vehiclePlate: order.shipment.rider.vehiclePlate,
-              }
-            : null,
-          events: order.shipment.events.map((e) => ({
-            id: e.id,
-            status: e.status,
-            description: e.description,
-            location: e.location,
-            createdAt: e.createdAt,
-          })),
-        }
-      : null,
+    shipments: order.shipments.map(toShipmentSummary),
+    shipment: order.shipments[0] ? toShipmentSummary(order.shipments[0]) : null,
+    subOrders: order.sellerOrders.map((so) => {
+      const shipment = order.shipments.find((s) => s.sellerOrderId === so.id) ?? null;
+      return {
+        id: so.id,
+        code: so.code,
+        seller: so.seller,
+        status: so.status,
+        statusLabel: orderStatusLabel(so.status),
+        currency: so.currency,
+        subtotal: Number(so.subtotal),
+        couponDiscount: Number(so.couponDiscount),
+        taxTotal: Number(so.taxTotal),
+        deliveryFee: Number(so.deliveryFee),
+        grandTotal: Number(so.grandTotal),
+        commissionTotal: Number(so.commissionTotal),
+        netEarning: Number(so.netEarning),
+        handoverMethod: so.handoverMethod,
+        handedOverAt: so.handedOverAt,
+        handoverNote: so.handoverNote,
+        trackingNumber: so.trackingNumber ?? shipment?.trackingNumber ?? null,
+        dispatchedAt: so.dispatchedAt,
+        deliveredAt: so.deliveredAt,
+        completedAt: so.completedAt,
+        cancelledAt: so.cancelledAt,
+        cancelReason: so.cancelReason,
+        createdAt: so.createdAt,
+        shipment: shipment ? toShipmentSummary(shipment) : null,
+        handoverLogs: so.handoverLogs.map((log) => ({
+          id: log.id,
+          method: log.method,
+          note: log.note,
+          proofUrl: log.proofUrl,
+          parcelCount: log.parcelCount,
+          createdAt: log.createdAt,
+        })),
+      };
+    }),
     returnRequests: order.returnRequests.map((r) => ({
       id: r.id,
       reference: r.reference,
@@ -613,6 +676,9 @@ export async function placeOrder(
                         orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
                         take: 1,
                       },
+                      seller: {
+                        select: { id: true, businessName: true, status: true, commissionRate: true },
+                      },
                     },
                   },
                 },
@@ -632,6 +698,7 @@ export async function placeOrder(
         item: (typeof cart.items)[number];
         variant: (typeof cart.items)[number]["variant"];
         product: (typeof cart.items)[number]["variant"]["product"];
+        sellerId: string | null;
         unitPrice: number;
         lineTotal: number;
       }> = [];
@@ -646,6 +713,20 @@ export async function placeOrder(
             "PRODUCT_UNAVAILABLE",
             { variantId: variant.id },
           );
+        }
+        if (product.sellerId) {
+          if (
+            !product.seller ||
+            product.seller.status !== "APPROVED" ||
+            product.approvalStatus !== "APPROVED"
+          ) {
+            throw new AppError(
+              `${product.name} is no longer available from its seller. Please remove it from your cart.`,
+              409,
+              "PRODUCT_UNAVAILABLE",
+              { variantId: variant.id },
+            );
+          }
         }
         if (variant.stockQuantity < item.quantity) {
           throw new AppError(
@@ -665,7 +746,14 @@ export async function placeOrder(
           savings += (originalPrice - unitPrice) * item.quantity;
         }
         weightGrams += (product.weightGrams ?? 0) * item.quantity;
-        lineData.push({ item, variant, product, unitPrice, lineTotal });
+        lineData.push({
+          item,
+          variant,
+          product,
+          sellerId: product.sellerId,
+          unitPrice,
+          lineTotal,
+        });
       }
       savings = roundMoney(savings);
 
@@ -830,6 +918,7 @@ export async function placeOrder(
             create: lineData.map((l) => ({
               productId: l.product.id,
               variantId: l.variant.id,
+              sellerId: l.product.sellerId ?? null,
               productName: l.product.name,
               productSlug: l.product.slug,
               variantTitle: l.variant.title,
@@ -958,24 +1047,135 @@ export async function placeOrder(
             },
       });
 
-      await tx.shipment.create({
-        data: {
-          orderId: order.id,
-          trackingNumber,
-          status: "PENDING",
-          methodName: method.name,
-          zoneName: zone?.name ?? null,
-          recipientName: address.fullName,
-          destination: address as object,
-          estimatedDeliveryAt: window.latest,
-          events: {
-            create: {
-              status: "PENDING",
-              description: "Shipment created and awaiting dispatch",
+      const platformKey = "__platform__";
+      const groups = new Map<string, typeof lineData>();
+      for (const l of lineData) {
+        const key = l.product.sellerId ?? platformKey;
+        const list = groups.get(key) ?? [];
+        list.push(l);
+        groups.set(key, list);
+      }
+      const partKeys = Array.from(groups.keys());
+      const partWeights = partKeys.map((key) => ({
+        key,
+        weight: (groups.get(key) ?? []).reduce((sum, l) => sum + l.lineTotal, 0),
+      }));
+      const couponAlloc = allocateByWeight(totals.couponDiscount, partWeights);
+      const taxAlloc = allocateByWeight(totals.tax, partWeights);
+      const deliveryAlloc = allocateByWeight(totals.deliveryFee, partWeights);
+
+      const sellerIds = partKeys.filter((k) => k !== platformKey);
+      const commissionRules = await loadCommissionRules(tx, sellerIds, now);
+      let sellerSequence = 0;
+      const sellerShipments: Array<{ sellerOrderId: string; trackingNumber: string }> = [];
+      for (const sellerId of sellerIds) {
+        const groupLines = groups.get(sellerId) ?? [];
+        sellerSequence += 1;
+        const groupSubtotal = roundMoney(groupLines.reduce((sum, l) => sum + l.lineTotal, 0));
+        const couponShare = couponAlloc[sellerId] ?? 0;
+        const taxShare = taxAlloc[sellerId] ?? 0;
+        const deliveryShare = deliveryAlloc[sellerId] ?? 0;
+        const grandShare = roundMoney(groupSubtotal - couponShare + taxShare + deliveryShare);
+        const itemCoupons = allocateByWeight(
+          couponShare,
+          groupLines.map((l, idx) => ({ key: String(idx), weight: l.lineTotal })),
+        );
+        let commissionTotal = 0;
+        for (let idx = 0; idx < groupLines.length; idx += 1) {
+          const l = groupLines[idx];
+          const override =
+            l.product.seller?.commissionRate !== null &&
+            l.product.seller?.commissionRate !== undefined
+              ? Number(l.product.seller.commissionRate)
+              : null;
+          const rate = commissionRateFor(
+            commissionRules,
+            sellerId,
+            l.product.categoryId,
+            override,
+          );
+          const taxableLine = roundMoney(l.lineTotal - (itemCoupons[String(idx)] ?? 0));
+          const commissionAmount = roundMoney((taxableLine * rate) / 100);
+          const sellerEarning = roundMoney(taxableLine - commissionAmount);
+          commissionTotal = roundMoney(commissionTotal + commissionAmount);
+          await tx.orderItem.updateMany({
+            where: { orderId: order.id, variantId: l.variant.id },
+            data: { sellerId, commissionRate: rate, commissionAmount, sellerEarning },
+          });
+        }
+        const code = `${orderNumber}-S${sellerSequence}`;
+        const sellerTracking = `${trackingNumber}-S${sellerSequence}`;
+        const sellerOrder = await tx.sellerOrder.create({
+          data: {
+            code,
+            orderId: order.id,
+            sellerId,
+            status: initialStatus,
+            currency: settings.currency,
+            subtotal: groupSubtotal,
+            couponDiscount: couponShare,
+            taxTotal: taxShare,
+            deliveryFee: deliveryShare,
+            grandTotal: grandShare,
+            commissionTotal,
+            netEarning: roundMoney(groupSubtotal - couponShare - commissionTotal),
+            trackingNumber: sellerTracking,
+          },
+        });
+        await tx.orderItem.updateMany({
+          where: { orderId: order.id, sellerId, sellerOrderId: null },
+          data: { sellerOrderId: sellerOrder.id },
+        });
+        sellerShipments.push({ sellerOrderId: sellerOrder.id, trackingNumber: sellerTracking });
+      }
+
+      const hasPlatformItems = groups.has(platformKey);
+      if (hasPlatformItems) {
+        await tx.shipment.create({
+          data: {
+            orderId: order.id,
+            trackingNumber,
+            status: "PENDING",
+            methodName: method.name,
+            zoneName: zone?.name ?? null,
+            recipientName: address.fullName,
+            destination: address as object,
+            estimatedDeliveryAt: window.latest,
+            events: {
+              create: {
+                status: "PENDING",
+                description: "Shipment created and awaiting dispatch",
+              },
             },
           },
-        },
-      });
+        });
+      } else if (sellerShipments.length > 0) {
+        await tx.order.update({
+          where: { id: order.id },
+          data: { trackingNumber: sellerShipments[0].trackingNumber },
+        });
+      }
+      for (const parcel of sellerShipments) {
+        await tx.shipment.create({
+          data: {
+            orderId: order.id,
+            sellerOrderId: parcel.sellerOrderId,
+            trackingNumber: parcel.trackingNumber,
+            status: "PENDING",
+            methodName: method.name,
+            zoneName: zone?.name ?? null,
+            recipientName: address.fullName,
+            destination: address as object,
+            estimatedDeliveryAt: window.latest,
+            events: {
+              create: {
+                status: "PENDING",
+                description: "Seller parcel created and awaiting handover",
+              },
+            },
+          },
+        });
+      }
 
       await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
       await tx.cart.update({ where: { id: cart.id }, data: { couponCode: null } });
@@ -1302,42 +1502,15 @@ export async function cancelOrder(
         include: {
           items: true,
           payments: { orderBy: { createdAt: "desc" } },
-          shipment: true,
+          shipments: { orderBy: { createdAt: "asc" } },
+          sellerOrders: { select: { id: true, status: true } },
         },
       });
-      for (const item of current.items) {
-        if (item.variantId) {
-          const variant = await tx.productVariant.findUnique({
-            where: { id: item.variantId },
-          });
-          if (variant) {
-            const before = variant.stockQuantity;
-            const after = before + item.quantity;
-            await tx.productVariant.update({
-              where: { id: variant.id },
-              data: { stockQuantity: after },
-            });
-            await tx.stockMovement.create({
-              data: {
-                variantId: variant.id,
-                type: "RELEASE",
-                quantityDelta: item.quantity,
-                quantityBefore: before,
-                quantityAfter: after,
-                reason: `Order ${current.orderNumber} cancelled: ${reason}`,
-                reference: current.orderNumber,
-                userId: actor.userId ?? null,
-              },
-            });
-          }
-        }
-        if (item.productId) {
-          await tx.product.updateMany({
-            where: { id: item.productId, salesCount: { gte: item.quantity } },
-            data: { salesCount: { decrement: item.quantity } },
-          });
-        }
-      }
+      await restoreOrderItemsStock(tx, current.items, {
+        reference: current.orderNumber,
+        reason: `Order ${current.orderNumber} cancelled: ${reason}`,
+        actorId: actor.userId ?? null,
+      });
       await tx.payment.updateMany({
         where: { orderId: current.id, status: { in: ["PENDING", "PROCESSING"] } },
         data: { status: "CANCELLED", failureReason: `Order cancelled: ${reason}` },
@@ -1375,23 +1548,29 @@ export async function cancelOrder(
           changedById: actor.userId ?? null,
         },
       });
-      if (
-        current.shipment &&
-        !["DELIVERED", "RETURNED", "CANCELLED"].includes(current.shipment.status)
-      ) {
-        await tx.shipment.update({
-          where: { id: current.shipment.id },
-          data: { status: "CANCELLED", failureReason: reason },
-        });
-        await tx.deliveryEvent.create({
-          data: {
-            shipmentId: current.shipment.id,
-            status: "CANCELLED",
-            description: `Order cancelled: ${reason}`,
-            createdById: actor.userId ?? null,
-          },
-        });
+      for (const shipment of current.shipments) {
+        if (!["DELIVERED", "RETURNED", "CANCELLED"].includes(shipment.status)) {
+          await tx.shipment.update({
+            where: { id: shipment.id },
+            data: { status: "CANCELLED", failureReason: reason },
+          });
+          await tx.deliveryEvent.create({
+            data: {
+              shipmentId: shipment.id,
+              status: "CANCELLED",
+              description: `Order cancelled: ${reason}`,
+              createdById: actor.userId ?? null,
+            },
+          });
+        }
       }
+      await tx.sellerOrder.updateMany({
+        where: {
+          orderId: current.id,
+          status: { notIn: ["CANCELLED", "DELIVERED", "COMPLETED", "RETURNED"] },
+        },
+        data: { status: "CANCELLED", cancelledAt: now, cancelReason: reason },
+      });
       return { refund };
     },
     { timeout: 15000 },
@@ -1555,7 +1734,8 @@ export async function updateOrderStatus(
     where: { id },
     include: {
       items: true,
-      shipment: { include: { rider: true } },
+      shipments: { include: { rider: true }, orderBy: { createdAt: "asc" } },
+      sellerOrders: { select: { id: true, status: true } },
       payments: { orderBy: { createdAt: "desc" } },
     },
   });
@@ -1613,14 +1793,37 @@ export async function updateOrderStatus(
       let cashCollected = false;
       const notes: string[] = [];
 
+      const activeSellerStatuses: OrderStatus[] = [
+        "PENDING",
+        "AWAITING_PAYMENT",
+        "CONFIRMED",
+        "PROCESSING",
+        "PACKED",
+      ];
       switch (target) {
         case "CONFIRMED":
           data.confirmedAt = order.confirmedAt ?? now;
+          await tx.sellerOrder.updateMany({
+            where: { orderId: order.id, status: { in: ["PENDING", "AWAITING_PAYMENT"] } },
+            data: { status: "CONFIRMED" },
+          });
+          break;
+        case "PROCESSING":
+          await tx.sellerOrder.updateMany({
+            where: { orderId: order.id, status: { in: activeSellerStatuses } },
+            data: { status: "PROCESSING" },
+          });
+          break;
+        case "PACKED":
+          await tx.sellerOrder.updateMany({
+            where: { orderId: order.id, status: { in: activeSellerStatuses } },
+            data: { status: "PACKED" },
+          });
           break;
         case "DISPATCHED": {
           data.dispatchedAt = now;
           if (rider) data.rider = { connect: { id: rider.id } };
-          if (order.shipment) {
+          if (order.shipments.length > 0) {
             shipmentData.status = "DISPATCHED";
             shipmentData.dispatchDate = now;
             if (rider) shipmentData.rider = { connect: { id: rider.id } };
@@ -1629,27 +1832,40 @@ export async function updateOrderStatus(
               ? `${rider.fullName} picked up the package for delivery`
               : "Order dispatched";
           }
+          await tx.sellerOrder.updateMany({
+            where: { orderId: order.id, status: { in: activeSellerStatuses } },
+            data: { status: "DISPATCHED", dispatchedAt: now },
+          });
           break;
         }
         case "OUT_FOR_DELIVERY":
-          if (order.shipment) {
+          if (order.shipments.length > 0) {
             shipmentData.status = "OUT_FOR_DELIVERY";
             eventStatus = "OUT_FOR_DELIVERY";
             eventDescription = input.note || "Order is out for delivery";
           }
+          await tx.sellerOrder.updateMany({
+            where: {
+              orderId: order.id,
+              status: { in: [...activeSellerStatuses, "DISPATCHED" as OrderStatus] },
+            },
+            data: { status: "OUT_FOR_DELIVERY" },
+          });
           break;
         case "DELIVERED": {
           data.deliveredAt = now;
           if (order.paymentMethod === "CASH_ON_DELIVERY" && order.paymentStatus !== "SUCCESSFUL") {
             const collector =
-              rider?.fullName ?? order.shipment?.rider?.fullName ?? "Delivery rider";
+              rider?.fullName ??
+              order.shipments.find((s) => s.rider)?.rider?.fullName ??
+              "Delivery rider";
             await markCodCollected(tx, order, collector, input.cashReceived ?? null);
             data.paymentStatus = "SUCCESSFUL";
             data.amountPaid = order.grandTotal;
             cashCollected = true;
             notes.push(`Cash collected by ${collector}`);
           }
-          if (order.shipment) {
+          if (order.shipments.length > 0) {
             shipmentData.status = "DELIVERED";
             shipmentData.deliveredAt = now;
             if (input.note) shipmentData.proofNote = input.note;
@@ -1660,49 +1876,62 @@ export async function updateOrderStatus(
                 ? `Delivered and cash collected (${Number(order.grandTotal).toLocaleString()} ${order.currency})`
                 : "Delivered to recipient");
           }
+          await tx.sellerOrder.updateMany({
+            where: {
+              orderId: order.id,
+              status: { notIn: ["CANCELLED", "DELIVERED", "COMPLETED", "RETURNED"] },
+            },
+            data: { status: "DELIVERED", deliveredAt: now },
+          });
+          for (const sellerOrder of order.sellerOrders) {
+            if (sellerOrder.status !== "CANCELLED") {
+              await creditSellerOrderEarning(tx, sellerOrder.id, actor.userId);
+            }
+          }
           break;
         }
         case "COMPLETED":
           data.completedAt = now;
+          await tx.sellerOrder.updateMany({
+            where: { orderId: order.id, status: "DELIVERED" },
+            data: { status: "COMPLETED", completedAt: now },
+          });
           break;
         case "DELIVERY_FAILED":
-          if (order.shipment) {
+          if (order.shipments.length > 0) {
             shipmentData.status = "FAILED";
             shipmentData.failureReason = input.note || "Delivery attempt failed";
             shipmentData.attempts = { increment: 1 };
             eventStatus = "FAILED";
             eventDescription = input.note || "Delivery attempt failed";
           }
+          await tx.sellerOrder.updateMany({
+            where: {
+              orderId: order.id,
+              status: { notIn: ["CANCELLED", "DELIVERED", "COMPLETED", "RETURNED"] },
+            },
+            data: { status: "DELIVERY_FAILED" },
+          });
           break;
         case "RETURNED": {
-          for (const item of order.items) {
-            if (!item.variantId) continue;
-            const variant = await tx.productVariant.findUnique({ where: { id: item.variantId } });
-            if (!variant) continue;
-            const before = variant.stockQuantity;
-            const after = before + item.quantity;
-            await tx.productVariant.update({
-              where: { id: variant.id },
-              data: { stockQuantity: after },
-            });
-            await tx.stockMovement.create({
-              data: {
-                variantId: variant.id,
-                type: "RETURN",
-                quantityDelta: item.quantity,
-                quantityBefore: before,
-                quantityAfter: after,
-                reason: `Order ${order.orderNumber} returned to sender`,
-                reference: order.orderNumber,
-                userId: actor.userId,
-              },
-            });
-          }
-          if (order.shipment) {
+          await restoreOrderItemsStock(tx, order.items, {
+            reference: order.orderNumber,
+            reason: `Order ${order.orderNumber} returned to sender`,
+            actorId: actor.userId,
+            movementType: "RETURN",
+          });
+          if (order.shipments.length > 0) {
             shipmentData.status = "RETURNED";
             eventStatus = "RETURNED";
             eventDescription = input.note || "Returned to sender";
           }
+          await tx.sellerOrder.updateMany({
+            where: {
+              orderId: order.id,
+              status: { notIn: ["CANCELLED", "COMPLETED"] },
+            },
+            data: { status: "RETURNED" },
+          });
           break;
         }
         default:
@@ -1710,17 +1939,19 @@ export async function updateOrderStatus(
       }
 
       await tx.order.update({ where: { id: order.id }, data });
-      if (order.shipment && returnHasKeys(shipmentData)) {
-        await tx.shipment.update({ where: { id: order.shipment.id }, data: shipmentData });
-        if (eventStatus) {
-          await tx.deliveryEvent.create({
-            data: {
-              shipmentId: order.shipment.id,
-              status: eventStatus,
-              description: eventDescription || orderStatusLabel(target),
-              createdById: actor.userId,
-            },
-          });
+      if (order.shipments.length > 0 && returnHasKeys(shipmentData)) {
+        for (const shipment of order.shipments) {
+          await tx.shipment.update({ where: { id: shipment.id }, data: shipmentData });
+          if (eventStatus) {
+            await tx.deliveryEvent.create({
+              data: {
+                shipmentId: shipment.id,
+                status: eventStatus,
+                description: eventDescription || orderStatusLabel(target),
+                createdById: actor.userId,
+              },
+            });
+          }
         }
       }
       await tx.orderStatusHistory.create({

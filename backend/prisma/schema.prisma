@@ -48,35 +48,36 @@ enum OtpPurpose {
   PHONE_CHANGE
   GUEST_ORDER_ACCESS
   REFUND_VERIFY
+  SELLER_PAYOUT_VERIFY
 }
 
 model User {
-  id                   String     @id @default(cuid())
-  fullName             String
-  email                String?    @unique
-  phone                String?    @unique
-  passwordHash         String
-  emailVerifiedAt      DateTime?
-  phoneVerifiedAt      DateTime?
-  pendingEmail         String?    @unique
-  pendingPhone         String?    @unique
-  status               UserStatus @default(PENDING_VERIFICATION)
-  dateOfBirth          DateTime?
-  avatarUrl            String?
-  language             String     @default("en")
-  currency             String     @default("UGX")
-  notificationPrefs    Json?
-  privacyPrefs         Json?
-  marketingConsent     Boolean    @default(false)
-  termsAcceptedAt      DateTime?
-  termsVersion         String?
-  twoFactorEnabled     Boolean    @default(false)
-  failedLoginAttempts  Int        @default(0)
-  lockedUntil          DateTime?
-  deletionRequestedAt  DateTime?
-  lastLoginAt          DateTime?
-  createdAt            DateTime   @default(now())
-  updatedAt            DateTime   @updatedAt
+  id                  String     @id @default(cuid())
+  fullName            String
+  email               String?    @unique
+  phone               String?    @unique
+  passwordHash        String
+  emailVerifiedAt     DateTime?
+  phoneVerifiedAt     DateTime?
+  pendingEmail        String?    @unique
+  pendingPhone        String?    @unique
+  status              UserStatus @default(PENDING_VERIFICATION)
+  dateOfBirth         DateTime?
+  avatarUrl           String?
+  language            String     @default("en")
+  currency            String     @default("UGX")
+  notificationPrefs   Json?
+  privacyPrefs        Json?
+  marketingConsent    Boolean    @default(false)
+  termsAcceptedAt     DateTime?
+  termsVersion        String?
+  twoFactorEnabled    Boolean    @default(false)
+  failedLoginAttempts Int        @default(0)
+  lockedUntil         DateTime?
+  deletionRequestedAt DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
 
   roles         UserRole[]
   sessions      Session[]
@@ -89,16 +90,17 @@ model User {
   auditLogs     AuditLog[]
   orders        Order[]
   notifications Notification[]
+  seller        Seller?
 
   @@index([status])
 }
 
 model Role {
-  id          String     @id @default(cuid())
-  code        RoleCode   @unique
+  id          String   @id @default(cuid())
+  code        RoleCode @unique
   name        String
   description String?
-  createdAt   DateTime   @default(now())
+  createdAt   DateTime @default(now())
 
   users       UserRole[]
   permissions RolePermission[]
@@ -135,17 +137,17 @@ model UserRole {
 }
 
 model Session {
-  id           String    @id @default(cuid())
-  userId       String
-  tokenHash    String    @unique
-  rememberMe   Boolean   @default(false)
-  ipAddress    String?
-  userAgent    String?
-  expiresAt    DateTime
-  lastSeenAt   DateTime  @default(now())
-  revokedAt    DateTime?
-  createdAt    DateTime  @default(now())
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique
+  rememberMe Boolean   @default(false)
+  ipAddress  String?
+  userAgent  String?
+  expiresAt  DateTime
+  lastSeenAt DateTime  @default(now())
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
   @@index([expiresAt])
@@ -167,17 +169,17 @@ model LoginHistory {
 }
 
 model OtpCode {
-  id         String    @id @default(cuid())
+  id         String     @id @default(cuid())
   userId     String?
   identifier String
   purpose    OtpPurpose
   codeHash   String
-  tokenHash  String?   @unique
+  tokenHash  String?    @unique
   expiresAt  DateTime
   consumedAt DateTime?
-  attempts   Int       @default(0)
-  createdAt  DateTime  @default(now())
-  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attempts   Int        @default(0)
+  createdAt  DateTime   @default(now())
+  user       User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([identifier, purpose, expiresAt])
 }
@@ -200,21 +202,21 @@ model AuditLog {
 // ---------------------------------------------------------------- Profile
 
 model Address {
-  id                  String   @id @default(cuid())
-  userId              String
-  label               String?
-  recipientName       String
-  phone               String
-  district            String
-  city                String
-  area                String
-  streetLine          String
-  landmark            String?
+  id                   String   @id @default(cuid())
+  userId               String
+  label                String?
+  recipientName        String
+  phone                String
+  district             String
+  city                 String
+  area                 String
+  streetLine           String
+  landmark             String?
   deliveryInstructions String?
-  isDefault           Boolean  @default(false)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
-  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  isDefault            Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -229,19 +231,20 @@ enum ProductStatus {
 }
 
 model Category {
-  id        String    @id @default(cuid())
+  id              String                 @id @default(cuid())
   name            String
-  slug            String    @unique
+  slug            String                 @unique
   imageUrl        String?
   metaTitle       String?
   metaDescription String?
-  sortOrder       Int       @default(0)
-  parentId  String?
-  parent    Category? @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
-  children  Category[] @relation("CategoryHierarchy")
-  products  Product[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  sortOrder       Int                    @default(0)
+  parentId        String?
+  parent          Category?              @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children        Category[]             @relation("CategoryHierarchy")
+  products        Product[]
+  commissionRules SellerCommissionRule[]
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
 
   @@index([parentId])
 }
@@ -257,38 +260,45 @@ model Brand {
 }
 
 model Product {
-  id            String        @id @default(cuid())
-  name          String
-  slug          String        @unique
-  sku           String        @unique
-  description   String
-  metaTitle     String?
+  id              String                @id @default(cuid())
+  name            String
+  slug            String                @unique
+  sku             String                @unique
+  description     String
+  metaTitle       String?
   metaDescription String?
-  categoryId    String
-  category      Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  brandId       String?
-  brand         Brand?        @relation(fields: [brandId], references: [id], onDelete: SetNull)
-  price         Decimal       @db.Decimal(12, 2)
-  discountPrice Decimal?      @db.Decimal(12, 2)
-  currentPrice  Decimal       @db.Decimal(12, 2)
-  currency      String        @default("UGX")
-  status        ProductStatus @default(DRAFT)
-  isFeatured    Boolean       @default(false)
-  weightGrams   Int?
-  dimensions    Json?
-  specifications Json?
-  ratingAvg     Decimal       @default(0) @db.Decimal(3, 2)
-  ratingCount   Int           @default(0)
-  salesCount    Int           @default(0)
-  viewCount     Int           @default(0)
-  publishedAt   DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  categoryId      String
+  category        Category              @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brandId         String?
+  brand           Brand?                @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  price           Decimal               @db.Decimal(12, 2)
+  discountPrice   Decimal?              @db.Decimal(12, 2)
+  currentPrice    Decimal               @db.Decimal(12, 2)
+  currency        String                @default("UGX")
+  status          ProductStatus         @default(DRAFT)
+  isFeatured      Boolean               @default(false)
+  weightGrams     Int?
+  dimensions      Json?
+  specifications  Json?
+  ratingAvg       Decimal               @default(0) @db.Decimal(3, 2)
+  ratingCount     Int                   @default(0)
+  salesCount      Int                   @default(0)
+  viewCount       Int                   @default(0)
+  publishedAt     DateTime?
+  sellerId        String?
+  seller          Seller?               @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  approvalStatus  SellerProductApproval @default(APPROVED)
+  rejectionReason String?
+  submittedAt     DateTime?
+  approvedAt      DateTime?
+  approvedById    String?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
 
-  images   ProductImage[]
-  videos   ProductVideo[]
-  variants ProductVariant[]
-  reviews  Review[]
+  images        ProductImage[]
+  videos        ProductVideo[]
+  variants      ProductVariant[]
+  reviews       Review[]
   wishlistItems WishlistItem[]
 
   @@index([categoryId, status])
@@ -296,6 +306,7 @@ model Product {
   @@index([status, currentPrice])
   @@index([status, salesCount])
   @@index([status, createdAt])
+  @@index([sellerId, approvalStatus])
 }
 
 model ProductImage {
@@ -321,28 +332,28 @@ model ProductVideo {
 }
 
 model ProductVariant {
-  id              String  @id @default(cuid())
-  productId       String
-  sku             String  @unique
-  title           String  @default("Default")
-  size            String?
-  color           String?
-  model           String?
-  material        String?
-  storageCapacity String?
-  priceOverride   Decimal? @db.Decimal(12, 2)
-  costPrice       Decimal? @db.Decimal(12, 2)
-  stockQuantity   Int     @default(0)
-  lowStockThreshold Int   @default(5)
-  isActive        Boolean @default(true)
-  product         Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  id                String   @id @default(cuid())
+  productId         String
+  sku               String   @unique
+  title             String   @default("Default")
+  size              String?
+  color             String?
+  model             String?
+  material          String?
+  storageCapacity   String?
+  priceOverride     Decimal? @db.Decimal(12, 2)
+  costPrice         Decimal? @db.Decimal(12, 2)
+  stockQuantity     Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  isActive          Boolean  @default(true)
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  cartItems         CartItem[]
-  wishlistItems     WishlistItem[]
-  stockMovements    StockMovement[]
+  cartItems          CartItem[]
+  wishlistItems      WishlistItem[]
+  stockMovements     StockMovement[]
   purchaseOrderItems PurchaseOrderItem[]
-  batches           StockBatch[]
-  transfers         StockTransfer[]
+  batches            StockBatch[]
+  transfers          StockTransfer[]
 
   @@index([productId])
 }
@@ -356,23 +367,23 @@ enum ReviewStatus {
 }
 
 model Review {
-  id               String       @id @default(cuid())
+  id               String          @id @default(cuid())
   productId        String
   userId           String
   rating           Int
   title            String?
   body             String
-  images           String[]     @default([])
-  videos           String[]     @default([])
-  helpfulCount     Int          @default(0)
-  verifiedPurchase Boolean      @default(false)
+  images           String[]        @default([])
+  videos           String[]        @default([])
+  helpfulCount     Int             @default(0)
+  verifiedPurchase Boolean         @default(false)
   adminReply       String?
   adminRepliedAt   DateTime?
-  status           ReviewStatus @default(PENDING)
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
-  product          Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
-  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status           ReviewStatus    @default(PENDING)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  product          Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   helpfulVotes     ReviewHelpful[]
   reports          ReviewReport[]
 
@@ -424,14 +435,14 @@ model Cart {
 }
 
 model CartItem {
-  id        String        @id @default(cuid())
+  id        String         @id @default(cuid())
   cartId    String
   variantId String
   quantity  Int
-  state     CartItemState @default(ACTIVE)
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
-  cart      Cart          @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  state     CartItemState  @default(ACTIVE)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  cart      Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
   variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
   @@unique([cartId, variantId, state])
@@ -441,29 +452,29 @@ model CartItem {
 // ---------------------------------------------------------------- Wishlist
 
 model Wishlist {
-  id              String         @id @default(cuid())
-  userId          String
-  name            String
-  isDefault       Boolean        @default(false)
-  shareToken      String?        @unique
-  sharingEnabled  Boolean        @default(false)
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items           WishlistItem[]
+  id             String         @id @default(cuid())
+  userId         String
+  name           String
+  isDefault      Boolean        @default(false)
+  shareToken     String?        @unique
+  sharingEnabled Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items          WishlistItem[]
 
   @@unique([userId, name])
   @@index([userId])
 }
 
 model WishlistItem {
-  id         String         @id @default(cuid())
+  id         String          @id @default(cuid())
   wishlistId String
   productId  String
   variantId  String?
-  createdAt  DateTime       @default(now())
-  wishlist   Wishlist       @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
-  product    Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now())
+  wishlist   Wishlist        @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  product    Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
   variant    ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
 
   @@unique([wishlistId, productId])
@@ -478,25 +489,25 @@ enum CouponType {
 }
 
 model Coupon {
-  id             String     @id @default(cuid())
-  code           String     @unique
-  description    String?
-  type           CouponType
-  value          Decimal    @db.Decimal(12, 2)
-  minSubtotal    Decimal?   @db.Decimal(12, 2)
-  maxDiscount    Decimal?   @db.Decimal(12, 2)
-  maxUses        Int?
-  perUserLimit   Int?
-  usedCount      Int        @default(0)
-  startsAt       DateTime?
-  endsAt         DateTime?
-  applicableProductIds String[] @default([])
-  applicableCategoryIds String[] @default([])
-  allowedUserIds String[]   @default([])
-  firstOrderOnly Boolean    @default(false)
-  isActive       Boolean    @default(true)
-  createdAt      DateTime   @default(now())
-  updatedAt      DateTime   @updatedAt
+  id                    String     @id @default(cuid())
+  code                  String     @unique
+  description           String?
+  type                  CouponType
+  value                 Decimal    @db.Decimal(12, 2)
+  minSubtotal           Decimal?   @db.Decimal(12, 2)
+  maxDiscount           Decimal?   @db.Decimal(12, 2)
+  maxUses               Int?
+  perUserLimit          Int?
+  usedCount             Int        @default(0)
+  startsAt              DateTime?
+  endsAt                DateTime?
+  applicableProductIds  String[]   @default([])
+  applicableCategoryIds String[]   @default([])
+  allowedUserIds        String[]   @default([])
+  firstOrderOnly        Boolean    @default(false)
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
 
   redemptions CouponRedemption[]
 }
@@ -586,88 +597,89 @@ enum PaymentStatus {
 }
 
 model DeliveryMethod {
-  id                 String    @id @default(cuid())
-  code               String    @unique
-  name               String
-  description        String?
-  baseFee            Decimal   @default(0) @db.Decimal(12, 2)
-  perKgFee           Decimal?  @db.Decimal(12, 2)
-  freeThreshold      Decimal?  @db.Decimal(12, 2)
-  estimatedMinDays   Int       @default(1)
-  estimatedMaxDays   Int       @default(3)
-  isActive           Boolean   @default(true)
-  sortOrder          Int       @default(0)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  orders             Order[]
+  id               String   @id @default(cuid())
+  code             String   @unique
+  name             String
+  description      String?
+  baseFee          Decimal  @default(0) @db.Decimal(12, 2)
+  perKgFee         Decimal? @db.Decimal(12, 2)
+  freeThreshold    Decimal? @db.Decimal(12, 2)
+  estimatedMinDays Int      @default(1)
+  estimatedMaxDays Int      @default(3)
+  isActive         Boolean  @default(true)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  orders           Order[]
 }
 
 model DeliveryZone {
-  id          String    @id @default(cuid())
-  name        String    @unique
+  id          String   @id @default(cuid())
+  name        String   @unique
   districts   String[]
-  feeOverride Decimal?  @db.Decimal(12, 2)
-  isActive    Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  feeOverride Decimal? @db.Decimal(12, 2)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
   orders      Order[]
 }
 
 model Order {
-  id                  String        @id @default(cuid())
-  orderNumber         String        @unique
-  userId              String?
-  user                User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
-  customerName        String
-  email               String
-  phone               String
-  isGuest             Boolean       @default(false)
-  status              OrderStatus   @default(PENDING)
-  paymentMethod       PaymentMethod
-  paymentStatus       PaymentStatus @default(PENDING)
-  currency            String        @default("UGX")
-  subtotal            Decimal       @db.Decimal(12, 2)
-  catalogSavings      Decimal       @default(0) @db.Decimal(12, 2)
-  couponDiscount      Decimal       @default(0) @db.Decimal(12, 2)
-  taxTotal            Decimal       @default(0) @db.Decimal(12, 2)
-  deliveryFee         Decimal       @default(0) @db.Decimal(12, 2)
-  grandTotal          Decimal       @db.Decimal(12, 2)
-  amountPaid          Decimal       @default(0) @db.Decimal(12, 2)
-  refundedTotal       Decimal       @default(0) @db.Decimal(12, 2)
-  couponCode          String?
-  couponId            String?
-  deliveryMethodId    String?
-  deliveryMethod      DeliveryMethod? @relation(fields: [deliveryMethodId], references: [id], onDelete: SetNull)
-  deliveryMethodName  String?
-  deliveryZoneId      String?
-  deliveryZone        DeliveryZone? @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
-  shippingAddress     Json
-  notes               String?
-  deliveryInstructions String?
-  idempotencyKey      String?       @unique
-  trackingNumber      String?       @unique
-  riderId             String?
-  rider               Rider?        @relation(fields: [riderId], references: [id], onDelete: SetNull)
-  returnWindowDays    Int           @default(7)
-  placedAt            DateTime      @default(now())
-  confirmedAt         DateTime?
-  dispatchedAt        DateTime?
-  deliveredAt         DateTime?
-  completedAt         DateTime?
-  cancelledAt         DateTime?
-  cancelReason        String?
-  cancellationRequestedAt DateTime?
+  id                        String          @id @default(cuid())
+  orderNumber               String          @unique
+  userId                    String?
+  user                      User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  customerName              String
+  email                     String
+  phone                     String
+  isGuest                   Boolean         @default(false)
+  status                    OrderStatus     @default(PENDING)
+  paymentMethod             PaymentMethod
+  paymentStatus             PaymentStatus   @default(PENDING)
+  currency                  String          @default("UGX")
+  subtotal                  Decimal         @db.Decimal(12, 2)
+  catalogSavings            Decimal         @default(0) @db.Decimal(12, 2)
+  couponDiscount            Decimal         @default(0) @db.Decimal(12, 2)
+  taxTotal                  Decimal         @default(0) @db.Decimal(12, 2)
+  deliveryFee               Decimal         @default(0) @db.Decimal(12, 2)
+  grandTotal                Decimal         @db.Decimal(12, 2)
+  amountPaid                Decimal         @default(0) @db.Decimal(12, 2)
+  refundedTotal             Decimal         @default(0) @db.Decimal(12, 2)
+  couponCode                String?
+  couponId                  String?
+  deliveryMethodId          String?
+  deliveryMethod            DeliveryMethod? @relation(fields: [deliveryMethodId], references: [id], onDelete: SetNull)
+  deliveryMethodName        String?
+  deliveryZoneId            String?
+  deliveryZone              DeliveryZone?   @relation(fields: [deliveryZoneId], references: [id], onDelete: SetNull)
+  shippingAddress           Json
+  notes                     String?
+  deliveryInstructions      String?
+  idempotencyKey            String?         @unique
+  trackingNumber            String?         @unique
+  riderId                   String?
+  rider                     Rider?          @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  returnWindowDays          Int             @default(7)
+  placedAt                  DateTime        @default(now())
+  confirmedAt               DateTime?
+  dispatchedAt              DateTime?
+  deliveredAt               DateTime?
+  completedAt               DateTime?
+  cancelledAt               DateTime?
+  cancelReason              String?
+  cancellationRequestedAt   DateTime?
   cancellationRequestReason String?
   cancellationRequestStatus String?
-  cancellationDecisionNote String?
-  taxInvoiceNumber    String?
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
+  cancellationDecisionNote  String?
+  taxInvoiceNumber          String?
+  createdAt                 DateTime        @default(now())
+  updatedAt                 DateTime        @updatedAt
 
   items          OrderItem[]
   payments       Payment[]
   statusHistory  OrderStatusHistory[]
-  shipment       Shipment?
+  shipments      Shipment[]
+  sellerOrders   SellerOrder[]
   returnRequests ReturnRequest[]
   refunds        Refund[]
 
@@ -678,26 +690,34 @@ model Order {
 }
 
 model OrderItem {
-  id              String   @id @default(cuid())
-  orderId         String
-  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId       String?
-  variantId       String?
-  productName     String
-  productSlug     String
-  variantTitle    String
-  sku             String
-  image           String?
-  options         Json?
-  unitPrice       Decimal  @db.Decimal(12, 2)
-  quantity        Int
-  lineTotal       Decimal  @db.Decimal(12, 2)
-  returnedQuantity Int     @default(0)
-  productSnapshot Json?
-  createdAt       DateTime @default(now())
+  id               String       @id @default(cuid())
+  orderId          String
+  order            Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId        String?
+  variantId        String?
+  sellerId         String?
+  sellerOrderId    String?
+  sellerOrder      SellerOrder? @relation(fields: [sellerOrderId], references: [id], onDelete: SetNull)
+  commissionRate   Decimal?     @db.Decimal(5, 2)
+  commissionAmount Decimal?     @db.Decimal(12, 2)
+  sellerEarning    Decimal?     @db.Decimal(12, 2)
+  productName      String
+  productSlug      String
+  variantTitle     String
+  sku              String
+  image            String?
+  options          Json?
+  unitPrice        Decimal      @db.Decimal(12, 2)
+  quantity         Int
+  lineTotal        Decimal      @db.Decimal(12, 2)
+  returnedQuantity Int          @default(0)
+  productSnapshot  Json?
+  createdAt        DateTime     @default(now())
 
   @@index([orderId])
   @@index([variantId])
+  @@index([sellerOrderId])
+  @@index([sellerId])
 }
 
 model OrderStatusHistory {
@@ -804,26 +824,26 @@ enum RefundStatus {
 }
 
 model Refund {
-  id              String        @id @default(cuid())
-  reference       String        @unique
-  orderId         String
-  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  paymentId       String?
-  payment         Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
-  returnRequestId String?
-  returnRequest   ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
-  amount          Decimal       @db.Decimal(12, 2)
-  reason          String
-  status          RefundStatus  @default(REQUESTED)
-  destination     String?
-  otpVerifiedAt   DateTime?
+  id                    String         @id @default(cuid())
+  reference             String         @unique
+  orderId               String
+  order                 Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentId             String?
+  payment               Payment?       @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  returnRequestId       String?
+  returnRequest         ReturnRequest? @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
+  amount                Decimal        @db.Decimal(12, 2)
+  reason                String
+  status                RefundStatus   @default(REQUESTED)
+  destination           String?
+  otpVerifiedAt         DateTime?
   destinationVerifiedAt DateTime?
-  requestedById   String?
-  decidedById     String?
-  decisionNote    String?
-  processedAt     DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  requestedById         String?
+  decidedById           String?
+  decisionNote          String?
+  processedAt           DateTime?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
 
   @@index([orderId])
   @@index([status])
@@ -901,14 +921,14 @@ model PurchaseOrder {
 }
 
 model PurchaseOrderItem {
-  id                String        @id @default(cuid())
-  purchaseOrderId   String
-  purchaseOrder     PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  variantId         String
-  variant           ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
-  quantity          Int
-  receivedQuantity  Int           @default(0)
-  unitCost          Decimal       @db.Decimal(12, 2)
+  id               String         @id @default(cuid())
+  purchaseOrderId  String
+  purchaseOrder    PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  variantId        String
+  variant          ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  quantity         Int
+  receivedQuantity Int            @default(0)
+  unitCost         Decimal        @db.Decimal(12, 2)
 
   @@index([purchaseOrderId])
 }
@@ -927,33 +947,35 @@ enum DeliveryStatus {
 }
 
 model Rider {
-  id            String     @id @default(cuid())
-  userId        String?    @unique
-  fullName      String
-  phone         String
-  vehicleType   String?
-  vehiclePlate  String?
-  zone          String?
-  isActive      Boolean    @default(true)
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
-  shipments     Shipment[]
-  orders        Order[]
+  id           String     @id @default(cuid())
+  userId       String?    @unique
+  fullName     String
+  phone        String
+  vehicleType  String?
+  vehiclePlate String?
+  zone         String?
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  shipments    Shipment[]
+  orders       Order[]
 }
 
 model Shipment {
-  id                  String         @id @default(cuid())
-  orderId             String         @unique
-  order               Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  trackingNumber      String         @unique
+  id                  String          @id @default(cuid())
+  orderId             String
+  order               Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sellerOrderId       String?         @unique
+  sellerOrder         SellerOrder?    @relation(fields: [sellerOrderId], references: [id], onDelete: SetNull)
+  trackingNumber      String          @unique
   riderId             String?
-  rider               Rider?         @relation(fields: [riderId], references: [id], onDelete: SetNull)
-  status              DeliveryStatus @default(PENDING)
+  rider               Rider?          @relation(fields: [riderId], references: [id], onDelete: SetNull)
+  status              DeliveryStatus  @default(PENDING)
   methodName          String?
   zoneName            String?
   recipientName       String?
   destination         Json?
-  attempts            Int            @default(0)
+  attempts            Int             @default(0)
   failureReason       String?
   dispatchDate        DateTime?
   estimatedDeliveryAt DateTime?
@@ -962,18 +984,19 @@ model Shipment {
   proofPhotoUrl       String?
   proofSignature      String?
   proofCode           String?
-  maxAttempts         Int            @default(3)
-  codCollected        Decimal?       @db.Decimal(12, 2)
+  maxAttempts         Int             @default(3)
+  codCollected        Decimal?        @db.Decimal(12, 2)
   codHandoverAt       DateTime?
   codHandoverById     String?
-  codShortfall        Decimal?       @db.Decimal(12, 2)
+  codShortfall        Decimal?        @db.Decimal(12, 2)
   codShortfallNote    String?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
   events              DeliveryEvent[]
 
   @@index([riderId, status])
   @@index([status])
+  @@index([orderId])
 }
 
 model DeliveryEvent {
@@ -1042,21 +1065,21 @@ enum TicketCategory {
 }
 
 model SupportTicket {
-  id           String         @id @default(cuid())
-  reference    String         @unique
+  id           String          @id @default(cuid())
+  reference    String          @unique
   userId       String?
   guestName    String?
   email        String
   phone        String?
   subject      String
-  category     TicketCategory @default(QUESTION)
-  status       TicketStatus   @default(OPEN)
-  priority     TicketPriority @default(MEDIUM)
+  category     TicketCategory  @default(QUESTION)
+  status       TicketStatus    @default(OPEN)
+  priority     TicketPriority  @default(MEDIUM)
   orderId      String?
   assignedToId String?
   closedAt     DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
   messages     TicketMessage[]
 
   @@index([status, priority])
@@ -1065,15 +1088,15 @@ model SupportTicket {
 }
 
 model TicketMessage {
-  id         String       @id @default(cuid())
+  id         String        @id @default(cuid())
   ticketId   String
   ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   authorId   String?
   authorName String
-  authorType String       @default("CUSTOMER")
+  authorType String        @default("CUSTOMER")
   body       String
-  isInternal Boolean      @default(false)
-  createdAt  DateTime     @default(now())
+  isInternal Boolean       @default(false)
+  createdAt  DateTime      @default(now())
 
   @@index([ticketId, createdAt])
 }
@@ -1121,17 +1144,17 @@ model NewsletterSubscriber {
 }
 
 model StockBatch {
-  id           String         @id @default(cuid())
-  variantId    String
-  variant      ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
-  batchNumber  String
-  location     String         @default("Main warehouse")
-  quantity     Int            @default(0)
-  costPrice    Decimal?       @db.Decimal(12, 2)
-  expiresAt    DateTime?
-  receivedAt   DateTime       @default(now())
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id          String         @id @default(cuid())
+  variantId   String
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  batchNumber String
+  location    String         @default("Main warehouse")
+  quantity    Int            @default(0)
+  costPrice   Decimal?       @db.Decimal(12, 2)
+  expiresAt   DateTime?
+  receivedAt  DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
 
   @@index([variantId])
   @@index([expiresAt])
@@ -1152,4 +1175,236 @@ model StockTransfer {
   completedAt  DateTime?
 
   @@index([variantId])
+}
+
+// ---------------------------------------------------------------- R2 Marketplace & sellers (12.6, 14.5, 21.3-06, 22, 24.1-07, 25.1-04)
+
+enum SellerStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+  CLOSED
+}
+
+enum SellerDocumentType {
+  BUSINESS_REGISTRATION
+  TAX_ID
+  NATIONAL_ID
+  TRADING_LICENSE
+  BANK_STATEMENT
+  OTHER
+}
+
+enum SellerProductApproval {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum HandoverMethod {
+  RIDER_COLLECTION
+  HUB_DROP_OFF
+  SELLER_DELIVERY
+}
+
+enum SellerLedgerType {
+  SALE_EARNING
+  COMMISSION
+  REFUND_ADJUSTMENT
+  PAYOUT
+  PAYOUT_REVERSAL
+  ADJUSTMENT
+}
+
+enum SellerPayoutStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  PROCESSING
+  PAID
+  FAILED
+}
+
+model Seller {
+  id                  String       @id @default(cuid())
+  userId              String       @unique
+  user                User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessName        String
+  slug                String       @unique
+  businessType        String?
+  description         String?
+  businessPhone       String
+  businessEmail       String?
+  businessAddress     String
+  district            String
+  city                String
+  categoryFocus       String?
+  website             String?
+  logoUrl             String?
+  taxId               String?
+  status              SellerStatus @default(PENDING)
+  agreementVersion    String?
+  agreementAcceptedAt DateTime?
+  rejectionReason     String?
+  suspensionReason    String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  approvedAt          DateTime?
+  commissionRate      Decimal?     @db.Decimal(5, 2)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  documents       SellerDocument[]
+  products        Product[]
+  sellerOrders    SellerOrder[]
+  payouts         SellerPayout[]
+  ledgerEntries   SellerLedgerEntry[]
+  payoutAccount   SellerPayoutAccount?
+  commissionRules SellerCommissionRule[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SellerDocument {
+  id        String             @id @default(cuid())
+  sellerId  String
+  seller    Seller             @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  type      SellerDocumentType @default(OTHER)
+  title     String
+  fileUrl   String
+  verified  Boolean            @default(false)
+  createdAt DateTime           @default(now())
+
+  @@index([sellerId])
+}
+
+model SellerCommissionRule {
+  id            String    @id @default(cuid())
+  sellerId      String?
+  seller        Seller?   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  categoryId    String?
+  category      Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  rate          Decimal   @db.Decimal(5, 2)
+  isActive      Boolean   @default(true)
+  effectiveFrom DateTime?
+  effectiveTo   DateTime?
+  note          String?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([sellerId, categoryId, isActive])
+}
+
+model SellerOrder {
+  id              String          @id @default(cuid())
+  code            String          @unique
+  orderId         String
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sellerId        String
+  seller          Seller          @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  status          OrderStatus     @default(PENDING)
+  currency        String          @default("UGX")
+  subtotal        Decimal         @db.Decimal(12, 2)
+  couponDiscount  Decimal         @default(0) @db.Decimal(12, 2)
+  taxTotal        Decimal         @default(0) @db.Decimal(12, 2)
+  deliveryFee     Decimal         @default(0) @db.Decimal(12, 2)
+  grandTotal      Decimal         @db.Decimal(12, 2)
+  commissionTotal Decimal         @default(0) @db.Decimal(12, 2)
+  netEarning      Decimal         @default(0) @db.Decimal(12, 2)
+  handoverMethod  HandoverMethod?
+  handedOverAt    DateTime?
+  handoverNote    String?
+  trackingNumber  String?         @unique
+  dispatchedAt    DateTime?
+  deliveredAt     DateTime?
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  items         OrderItem[]
+  shipment      Shipment?
+  handoverLogs  SellerHandoverLog[]
+  ledgerEntries SellerLedgerEntry[]
+
+  @@unique([orderId, sellerId])
+  @@index([sellerId, status])
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model SellerHandoverLog {
+  id            String         @id @default(cuid())
+  sellerOrderId String
+  sellerOrder   SellerOrder    @relation(fields: [sellerOrderId], references: [id], onDelete: Cascade)
+  method        HandoverMethod
+  note          String?
+  proofUrl      String?
+  parcelCount   Int            @default(1)
+  createdById   String?
+  createdAt     DateTime       @default(now())
+
+  @@index([sellerOrderId, createdAt])
+}
+
+model SellerLedgerEntry {
+  id            String           @id @default(cuid())
+  sellerId      String
+  seller        Seller           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  sellerOrderId String?
+  sellerOrder   SellerOrder?     @relation(fields: [sellerOrderId], references: [id], onDelete: SetNull)
+  type          SellerLedgerType
+  amount        Decimal          @db.Decimal(12, 2)
+  balanceAfter  Decimal          @db.Decimal(12, 2)
+  currency      String           @default("UGX")
+  reference     String           @unique
+  note          String?
+  createdById   String?
+  createdAt     DateTime         @default(now())
+
+  @@index([sellerId, createdAt])
+  @@index([sellerOrderId])
+}
+
+model SellerPayoutAccount {
+  id             String    @id @default(cuid())
+  sellerId       String    @unique
+  seller         Seller    @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  provider       String
+  accountName    String
+  accountNumber  String
+  branchName     String?
+  verified       Boolean   @default(false)
+  verifiedAt     DateTime?
+  pendingChange  Json?
+  otpRequestedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model SellerPayout {
+  id              String             @id @default(cuid())
+  reference       String             @unique
+  sellerId        String
+  seller          Seller             @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  amount          Decimal            @db.Decimal(12, 2)
+  currency        String             @default("UGX")
+  status          SellerPayoutStatus @default(REQUESTED)
+  accountSnapshot Json
+  sellerNote      String?
+  adminNote       String?
+  failureReason   String?
+  decidedById     String?
+  decidedAt       DateTime?
+  processedAt     DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@index([sellerId, status])
+  @@index([status, createdAt])
 }

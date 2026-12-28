@@ -16,6 +16,7 @@ export type ProductCardData = {
   image: { url: string; alt: string | null } | null;
   category: { id: string; name: string; slug: string };
   brand: { id: string; name: string; slug: string; logoUrl: string | null } | null;
+  seller?: { id: string; businessName: string; slug: string } | null;
   inStock: boolean;
   totalStock: number;
   availability: "in_stock" | "low_stock" | "out_of_stock";
@@ -186,6 +187,13 @@ export type ProductDetail = {
   viewCount: number;
   category: { id: string; name: string; slug: string; parentId: string | null };
   brand: { id: string; name: string; slug: string; logoUrl: string | null } | null;
+  seller: {
+    id: string;
+    businessName: string;
+    slug: string;
+    description: string | null;
+    logoUrl: string | null;
+  } | null;
   images: Array<{ id: string; url: string; alt: string | null; sortOrder: number; isPrimary: boolean }>;
   videos: Array<{ id: string; url: string; title: string | null }>;
   variants: ProductVariantDetail[];

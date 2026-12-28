@@ -117,6 +117,13 @@ export default async function ProductPage({
             <span>SKU: {product.sku}</span>
             <span>{availabilityText(product.availability)}</span>
           </div>
+          {product.seller && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+              <span className="text-slate-500">Sold by</span>
+              <span className="font-semibold text-slate-900">{product.seller.businessName}</span>
+              <span className="badge bg-emerald-100 text-emerald-700">Verified seller</span>
+            </div>
+          )}
 
           <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="text-2xl font-black text-slate-900 sm:text-3xl">

@@ -63,6 +63,9 @@ export default async function AdminLayout({
           { href: "/admin/reviews", label: "Reviews", icon: "reviews" },
         ] satisfies AdminNavItem[])
       : []),
+    ...(has("sellers:manage", "payouts:manage", "catalogue:manage")
+      ? ([{ href: "/admin/sellers", label: "Marketplace sellers", icon: "sellers" }] satisfies AdminNavItem[])
+      : []),
     ...(perms.includes("reports:view")
       ? ([{ href: "/admin/reports", label: "Reports", icon: "reports" }] satisfies AdminNavItem[])
       : []),

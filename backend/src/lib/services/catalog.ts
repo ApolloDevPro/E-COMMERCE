@@ -122,7 +122,7 @@ async function fuzzyProductIds(q: string): Promise<string[]> {
     .filter((t) => t.length >= 3);
   if (tokens.length === 0) return [];
   const candidates = await prisma.product.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", ...publicProductVisibility },
     select: { id: true, name: true, sku: true },
     take: 400,
   });
@@ -185,9 +185,9 @@ export async function buildProductWhere(
 ): Promise<Prisma.ProductWhereInput> {
   const and: Prisma.ProductWhereInput[] = [];
 
-  // Public queries only ever see ACTIVE products (spec section 4-7).
+  // Public queries only ever see ACTIVE products from approved sellers (spec section 4-7, 21.3-06).
   if (!options.includeAllStatuses) {
-    and.push({ status: "ACTIVE" });
+    and.push({ status: "ACTIVE" }, publicProductVisibility);
   } else if (query.status && query.status !== "ALL") {
     and.push({ status: query.status as ProductStatus });
   }
@@ -284,10 +284,18 @@ export function buildProductOrderBy(
   }
 }
 
+export const publicProductVisibility: Prisma.ProductWhereInput = {
+  OR: [
+    { sellerId: null },
+    { approvalStatus: "APPROVED", seller: { status: "APPROVED" } },
+  ],
+};
+
 const listInclude = {
   images: { orderBy: [{ isPrimary: "desc" as const }, { sortOrder: "asc" as const }] },
   brand: { select: { id: true, name: true, slug: true, logoUrl: true } },
   category: { select: { id: true, name: true, slug: true } },
+  seller: { select: { id: true, businessName: true, slug: true } },
   variants: { where: { isActive: true }, orderBy: { id: "asc" as const } },
 } satisfies Prisma.ProductInclude;
 
@@ -322,6 +330,7 @@ export function serializeProductCard(product: ProductWithList) {
     image: primary ? { url: primary.url, alt: primary.alt } : null,
     category: product.category,
     brand: product.brand,
+    seller: product.sellerId ? product.seller : null,
     inStock: totalStock > 0,
     totalStock,
     availability: availabilityLabel(totalStock),
@@ -371,6 +380,16 @@ const detailInclude = {
   videos: true,
   brand: { select: { id: true, name: true, slug: true, logoUrl: true } },
   category: { select: { id: true, name: true, slug: true, parentId: true } },
+  seller: {
+    select: {
+      id: true,
+      businessName: true,
+      slug: true,
+      status: true,
+      description: true,
+      logoUrl: true,
+    },
+  },
   variants: { orderBy: { id: "asc" as const } },
   reviews: {
     where: { status: "APPROVED" as const },
@@ -385,7 +404,13 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
     where: { slug },
     include: detailInclude,
   });
-  if (!product || (!options?.admin && product.status !== "ACTIVE")) {
+  if (
+    !product ||
+    (!options?.admin &&
+      (product.status !== "ACTIVE" ||
+        (product.sellerId !== null &&
+          (product.approvalStatus !== "APPROVED" || product.seller?.status !== "APPROVED"))))
+  ) {
     throw new AppError("Product not found", 404, "PRODUCT_NOT_FOUND");
   }
 
@@ -399,9 +424,14 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
     where: {
       status: "ACTIVE",
       id: { not: product.id },
-      OR: [
-        { categoryId: product.categoryId },
-        ...(product.brandId ? [{ brandId: product.brandId }] : []),
+      AND: [
+        publicProductVisibility,
+        {
+          OR: [
+            { categoryId: product.categoryId },
+            ...(product.brandId ? [{ brandId: product.brandId }] : []),
+          ],
+        },
       ],
     },
     include: listInclude,
@@ -451,6 +481,17 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
     viewCount: product.viewCount,
     category: product.category,
     brand: product.brand,
+    seller:
+      product.sellerId && product.seller
+        ? {
+            id: product.seller.id,
+            businessName: product.seller.businessName,
+            slug: product.seller.slug,
+            description: product.seller.description,
+            logoUrl: product.seller.logoUrl,
+          }
+        : null,
+    approvalStatus: product.approvalStatus,
     images: product.images,
     videos: product.videos,
     variants: product.variants.map((v) => ({
@@ -492,7 +533,7 @@ export async function getProductBySlug(slug: string, options?: { admin?: boolean
 }
 
 export async function getHomepageSections() {
-  const active = { status: "ACTIVE" as const };
+  const active = { status: "ACTIVE" as const, ...publicProductVisibility };
 
   // Fetch featured first so we can exclude those IDs from the other sections.
   const featuredFlagged = await prisma.product.findMany({
@@ -562,7 +603,9 @@ export async function getHomepageSections() {
     prisma.brand.findMany({
       orderBy: { name: "asc" },
       include: {
-        _count: { select: { products: { where: { status: "ACTIVE" } } } },
+        _count: {
+          select: { products: { where: { status: "ACTIVE", ...publicProductVisibility } } },
+        },
       },
     }),
     prisma.review.findMany({
@@ -622,7 +665,9 @@ export async function listCategoriesPublic() {
   const categories = await prisma.category.findMany({
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     include: {
-      _count: { select: { products: { where: { status: "ACTIVE" } } } },
+      _count: {
+        select: { products: { where: { status: "ACTIVE", ...publicProductVisibility } } },
+      },
     },
   });
   type Node = {
@@ -654,7 +699,9 @@ export async function listCategoriesPublic() {
       roots.push(node);
     }
   }
-  const totalProducts = await prisma.product.count({ where: { status: "ACTIVE" } });
+  const totalProducts = await prisma.product.count({
+    where: { status: "ACTIVE", ...publicProductVisibility },
+  });
   return { tree: roots, totalProducts, totalCategories: categories.length };
 }
 
@@ -772,7 +819,9 @@ export async function listBrandsPublic() {
   const brands = await prisma.brand.findMany({
     orderBy: { name: "asc" },
     include: {
-      _count: { select: { products: { where: { status: "ACTIVE" } } } },
+      _count: {
+        select: { products: { where: { status: "ACTIVE", ...publicProductVisibility } } },
+      },
     },
   });
   return brands.map((b) => ({
@@ -1171,7 +1220,10 @@ export async function searchSuggestions(q: string) {
   const contains = { contains: term, mode: Prisma.QueryMode.insensitive } as const;
   const [products, categories, brands] = await Promise.all([
     prisma.product.findMany({
-      where: { status: "ACTIVE", OR: [{ name: contains }, { sku: contains }] },
+      where: {
+        status: "ACTIVE",
+        AND: [publicProductVisibility, { OR: [{ name: contains }, { sku: contains }] }],
+      },
       select: { name: true, slug: true, sku: true },
       take: 8,
       orderBy: { salesCount: "desc" },
@@ -1192,7 +1244,7 @@ export async function searchSuggestions(q: string) {
     const fuzzyIds = await fuzzyProductIds(term);
     if (fuzzyIds.length > 0) {
       const fuzzyProducts = await prisma.product.findMany({
-        where: { id: { in: fuzzyIds.slice(0, 8) }, status: "ACTIVE" },
+        where: { id: { in: fuzzyIds.slice(0, 8) }, status: "ACTIVE", ...publicProductVisibility },
         select: { name: true, slug: true, sku: true },
         take: 8,
       });

@@ -386,6 +386,12 @@ export default function OrderDetailClient({
     order.paymentMethod !== "CASH_ON_DELIVERY" &&
     order.paymentStatus !== "SUCCESSFUL";
   const openReturns = order.returnRequests;
+  const shipments =
+    order.shipments && order.shipments.length > 0
+      ? order.shipments
+      : order.shipment
+        ? [order.shipment]
+        : [];
 
   return (
     <div className="space-y-6">
@@ -503,41 +509,90 @@ export default function OrderDetailClient({
             </section>
           )}
 
-          {order.shipment && (
+          {shipments.length > 0 && (
             <section className="card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">Delivery tracking</h2>
-                <span className={`badge ${statusBadgeClass(order.shipment.status)}`}>
-                  {order.shipment.statusLabel}
-                </span>
-              </div>
-              <p className="mt-1 font-mono text-xs text-slate-500">
-                Tracking {order.shipment.trackingNumber}
-              </p>
-              {order.shipment.rider && (
-                <p className="mt-1 text-xs text-slate-600">
-                  Rider: {order.shipment.rider.fullName} · {order.shipment.rider.phone}
-                  {order.shipment.rider.vehiclePlate
-                    ? ` · ${order.shipment.rider.vehiclePlate}`
-                    : ""}
-                </p>
-              )}
-              {order.shipment.events.length > 0 && (
-                <ol className="mt-4 space-y-3 border-l border-slate-200 pl-4">
-                  {order.shipment.events.map((event) => (
-                    <li key={event.id} className="relative">
-                      <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-orange-500" />
-                      <p className="text-sm font-medium text-slate-900">
-                        {statusLabel(event.status)}
+              <h2 className="text-sm font-bold text-slate-900">
+                Delivery tracking{shipments.length > 1 ? ` (${shipments.length} parcels)` : ""}
+              </h2>
+              <div className="mt-3 space-y-4">
+                {shipments.map((shipment) => {
+                  const sub = order.subOrders?.find((s) => s.id === shipment.sellerOrderId);
+                  return (
+                    <div key={shipment.id} className="rounded-xl border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-700">
+                          {sub?.seller?.businessName ?? "ShopKart"}
+                          {sub ? ` · ${sub.code}` : ""}
+                        </p>
+                        <span className={`badge ${statusBadgeClass(shipment.status)}`}>
+                          {shipment.statusLabel}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-slate-500">
+                        Tracking {shipment.trackingNumber}
                       </p>
-                      {event.description && (
-                        <p className="text-xs text-slate-600">{event.description}</p>
+                      {shipment.rider && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          Rider: {shipment.rider.fullName} · {shipment.rider.phone}
+                          {shipment.rider.vehiclePlate
+                            ? ` · ${shipment.rider.vehiclePlate}`
+                            : ""}
+                        </p>
                       )}
-                      <p className="text-[11px] text-slate-400">{formatDate(event.createdAt)}</p>
-                    </li>
-                  ))}
-                </ol>
-              )}
+                      {shipment.events.length > 0 && (
+                        <ol className="mt-3 space-y-3 border-l border-slate-200 pl-4">
+                          {shipment.events.map((event) => (
+                            <li key={event.id} className="relative">
+                              <span className="absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full bg-orange-500" />
+                              <p className="text-sm font-medium text-slate-900">
+                                {statusLabel(event.status)}
+                              </p>
+                              {event.description && (
+                                <p className="text-xs text-slate-600">{event.description}</p>
+                              )}
+                              <p className="text-[11px] text-slate-400">
+                                {formatDate(event.createdAt)}
+                              </p>
+                            </li>
+                          ))}
+                        </ol>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {order.subOrders && order.subOrders.length > 0 && (
+            <section className="card p-5">
+              <h2 className="text-sm font-bold text-slate-900">Sold by</h2>
+              <ul className="mt-3 space-y-2">
+                {order.subOrders.map((sub) => (
+                  <li
+                    key={sub.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {sub.seller?.businessName ?? "ShopKart"}
+                      </p>
+                      <p className="font-mono text-[11px] text-slate-500">
+                        Parcel {sub.code}
+                        {sub.trackingNumber ? ` · Tracking ${sub.trackingNumber}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className={`badge ${statusBadgeClass(sub.status)}`}>
+                        {sub.statusLabel}
+                      </span>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {formatMoney(sub.grandTotal, sub.currency)}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 

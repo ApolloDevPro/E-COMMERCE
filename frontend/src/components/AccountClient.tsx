@@ -1239,6 +1239,16 @@ export default function AccountClient({
         <div className="card mt-4 hidden p-4 text-sm lg:block">
           <p className="font-semibold text-slate-900">{profile.fullName}</p>
           <p className="mt-1 text-xs text-slate-500">{profile.email ?? profile.phone}</p>
+          <div className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-xs">
+            <a href="/seller" className="block font-semibold text-orange-600 hover:text-orange-700">
+              Seller portal
+            </a>
+            {profile.roles.includes("RIDER") && (
+              <a href="/rider" className="block font-semibold text-slate-600 hover:text-orange-600">
+                Rider portal
+              </a>
+            )}
+          </div>
         </div>
       </aside>
       <div className="space-y-6 lg:col-span-3">{content}</div>

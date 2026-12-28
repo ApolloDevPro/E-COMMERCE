@@ -91,6 +91,12 @@ export default function AdminOrderDetailClient({
   }
 
   const currency = order.currency;
+  const shipments =
+    order.shipments && order.shipments.length > 0
+      ? order.shipments
+      : order.shipment
+        ? [order.shipment]
+        : [];
   const isCod = order.paymentMethod === "CASH_ON_DELIVERY";
   const deliverSelected = nextStatus === "DELIVERED";
   const cancellationAllowed = ["PENDING", "AWAITING_PAYMENT", "CONFIRMED", "PROCESSING", "PACKED"].includes(
@@ -355,23 +361,78 @@ export default function AdminOrderDetailClient({
             </div>
           )}
 
-          {order.shipment && (
+          {shipments.length > 0 && (
             <div className="card p-5 text-sm">
-              <h2 className="text-sm font-bold text-slate-900">Shipment</h2>
-              <p className="mt-1 font-mono text-xs text-slate-500">{order.shipment.trackingNumber}</p>
-              <p className="mt-1">
-                <span className={`badge ${statusBadgeClass(order.shipment.status)}`}>
-                  {order.shipment.statusLabel}
-                </span>
-              </p>
-              {order.shipment.rider && (
-                <p className="mt-2 text-xs text-slate-600">
-                  {order.shipment.rider.fullName} · {order.shipment.rider.phone}
-                </p>
-              )}
+              <h2 className="text-sm font-bold text-slate-900">
+                Shipments{shipments.length > 1 ? ` (${shipments.length})` : ""}
+              </h2>
+              <ul className="mt-2 space-y-3">
+                {shipments.map((shipment) => {
+                  const sub = order.subOrders?.find((s) => s.id === shipment.sellerOrderId);
+                  return (
+                    <li key={shipment.id} className="rounded-lg border border-slate-200 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-700">
+                          {sub?.seller?.businessName ?? "ShopKart"}
+                          {sub ? ` · ${sub.code}` : ""}
+                        </p>
+                        <span className={`badge ${statusBadgeClass(shipment.status)}`}>
+                          {shipment.statusLabel}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-slate-500">
+                        {shipment.trackingNumber}
+                      </p>
+                      {shipment.rider && (
+                        <p className="mt-1 text-xs text-slate-600">
+                          {shipment.rider.fullName} · {shipment.rider.phone}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
               <Link href="/admin/shipments" className="mt-3 inline-block text-xs font-semibold text-orange-600">
                 Manage shipments &rarr;
               </Link>
+            </div>
+          )}
+
+          {order.subOrders && order.subOrders.length > 0 && (
+            <div className="card p-5 text-sm">
+              <h2 className="text-sm font-bold text-slate-900">Seller parcels</h2>
+              <ul className="mt-2 space-y-2">
+                {order.subOrders.map((sub) => (
+                  <li key={sub.id} className="rounded-lg border border-slate-200 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold text-slate-800">
+                        {sub.seller?.businessName ?? "ShopKart"}
+                      </p>
+                      <span className={`badge ${statusBadgeClass(sub.status)}`}>
+                        {sub.statusLabel}
+                      </span>
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] text-slate-500">
+                      {sub.code}
+                      {sub.trackingNumber ? ` · ${sub.trackingNumber}` : ""}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {formatMoney(sub.grandTotal, sub.currency)} · Commission{" "}
+                      {formatMoney(sub.commissionTotal, sub.currency)} · Net{" "}
+                      {formatMoney(sub.netEarning, sub.currency)}
+                    </p>
+                    {sub.handoverMethod && (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        Handover: {sub.handoverMethod.replaceAll("_", " ").toLowerCase()}
+                        {sub.handedOverAt ? ` · ${formatDate(sub.handedOverAt)}` : ""}
+                      </p>
+                    )}
+                    {sub.cancelReason && (
+                      <p className="mt-1 text-[11px] text-red-600">Cancelled: {sub.cancelReason}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

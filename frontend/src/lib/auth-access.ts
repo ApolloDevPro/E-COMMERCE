@@ -12,6 +12,8 @@ export const STAFF_PERMISSIONS = [
   "refunds:manage",
   "support:manage",
   "settings:manage",
+  "sellers:manage",
+  "payouts:manage",
 ] as const;
 
 export function hasStaffAccess(

@@ -28,6 +28,13 @@ const shipmentInclude = {
     },
   },
   rider: { select: { id: true, fullName: true, phone: true, vehicleType: true, vehiclePlate: true } },
+  sellerOrder: {
+    select: {
+      code: true,
+      grandTotal: true,
+      seller: { select: { businessName: true } },
+    },
+  },
   events: { orderBy: { createdAt: "desc" } },
 } satisfies Prisma.ShipmentInclude;
 
@@ -37,6 +44,9 @@ function toRiderShipmentView(s: RiderShipment) {
   return {
     id: s.id,
     orderId: s.orderId,
+    sellerOrderId: s.sellerOrderId,
+    parcelCode: s.sellerOrder?.code ?? null,
+    sellerName: s.sellerOrder?.seller.businessName ?? null,
     orderNumber: s.order.orderNumber,
     trackingNumber: s.trackingNumber,
     status: s.status,
@@ -58,7 +68,9 @@ function toRiderShipmentView(s: RiderShipment) {
     codCollected: s.codCollected !== null ? Number(s.codCollected) : null,
     codDue:
       s.order.paymentMethod === "CASH_ON_DELIVERY" && s.status !== "DELIVERED"
-        ? Math.max(0, Number(s.order.grandTotal) - Number(s.order.amountPaid))
+        ? s.sellerOrder
+          ? Number(s.sellerOrder.grandTotal)
+          : Math.max(0, Number(s.order.grandTotal) - Number(s.order.amountPaid))
         : 0,
     createdAt: s.createdAt,
     order: {
@@ -217,6 +229,7 @@ export async function updateRiderShipment(
   const shipment = await prisma.shipment.findUnique({
     where: { id: shipmentId },
     include: {
+      sellerOrder: { select: { code: true, grandTotal: true } },
       order: {
         select: {
           id: true,
@@ -271,10 +284,12 @@ export async function updateRiderShipment(
       }
     }
     if (shipment.order.paymentMethod === "CASH_ON_DELIVERY") {
-      const due = Math.max(0, Number(shipment.order.grandTotal) - Number(shipment.order.amountPaid));
+      const due = shipment.sellerOrder
+        ? Number(shipment.sellerOrder.grandTotal)
+        : Math.max(0, Number(shipment.order.grandTotal) - Number(shipment.order.amountPaid));
       if (input.cashReceived === null || input.cashReceived === undefined) {
         throw new AppError(
-          `This is a cash-on-delivery order. Enter the cash collected (${due.toFixed(2)} ${shipment.order.currency} due).`,
+          `This is a cash-on-delivery parcel. Enter the cash collected (${due.toFixed(2)} ${shipment.order.currency} due).`,
           422,
           "COD_AMOUNT_REQUIRED",
         );

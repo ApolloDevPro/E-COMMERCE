@@ -33,16 +33,18 @@ const ALL_PERMISSIONS = [
   ["settings:manage", "Change store-wide settings"],
   ["content:manage", "Manage homepage and editorial content"],
   ["deliveries:manage", "Assign riders and update delivery status"],
+  ["sellers:manage", "Approve sellers, seller products and commission rules"],
+  ["payouts:manage", "Review and process seller payouts"],
 ];
 
 const ROLE_DEFINITIONS = [
   { code: "SUPER_ADMIN", name: "Super Administrator", description: "Full access to every ShopKart function.", permissions: ALL_PERMISSIONS.map((p) => p[0]) },
   { code: "ADMINISTRATOR", name: "Administrator", description: "Runs the store day to day.", permissions: ALL_PERMISSIONS.map((p) => p[0]).filter((p) => p !== "roles:manage") },
   { code: "CUSTOMER", name: "Customer", description: "Shops on ShopKart.", permissions: [] },
-  { code: "SELLER", name: "Seller", description: "Manages own products and orders (Release 2 marketplace).", permissions: ["catalogue:manage", "orders:manage"] },
+  { code: "SELLER", name: "Seller", description: "Manages own products and orders (Release 2 marketplace).", permissions: [] },
   { code: "DELIVERY_PERSONNEL", name: "Delivery Personnel", description: "Delivers assigned orders and records proof and cash.", permissions: ["deliveries:manage"] },
   { code: "CUSTOMER_SUPPORT_AGENT", name: "Customer Support Agent", description: "Handles support tickets and disputes.", permissions: ["support:manage", "orders:view"] },
-  { code: "FINANCE_OFFICER", name: "Finance Officer", description: "Reconciles payments and approves refunds and payouts.", permissions: ["payments:manage", "refunds:manage", "reports:view", "orders:view"] },
+  { code: "FINANCE_OFFICER", name: "Finance Officer", description: "Reconciles payments and approves refunds and payouts.", permissions: ["payments:manage", "refunds:manage", "reports:view", "orders:view", "payouts:manage"] },
   { code: "INVENTORY_MANAGER", name: "Inventory Manager", description: "Maintains stock and receipts.", permissions: ["inventory:manage", "catalogue:manage"] },
 ];
 
@@ -62,6 +64,9 @@ async function syncRbac() {
       update: { name: role.name, description: role.description },
       create: { code: role.code, name: role.name, description: role.description },
     });
+    const allPerms = await prisma.permission.findMany({ select: { id: true, code: true } });
+    const keepIds = allPerms.filter((p) => role.permissions.includes(p.code)).map((p) => p.id);
+    await prisma.rolePermission.deleteMany({ where: { roleId: r.id, permissionId: { notIn: keepIds } } });
     for (const code of role.permissions) {
       const permissionId = permIds.get(code);
       if (!permissionId) continue;
@@ -727,6 +732,196 @@ const COUPONS = [
   { code: "INACTIVE50", description: "Disabled test coupon", type: "PERCENT", value: 50, active: false },
 ];
 
+const SELLER_AGREEMENT_VERSION = "2026-12-v1";
+
+const SELLER_PRODUCTS = [
+  {
+    name: "Nile 20,000mAh Fast Charge Power Bank",
+    slug: "nile-20000mah-fast-charge-power-bank",
+    sku: "NILE-PB20K",
+    description:
+      "High-capacity power bank with 22.5W fast charging, dual USB-A and USB-C ports, and a digital battery indicator. Charges a smartphone up to four times.",
+    category: "audio-wearables",
+    brand: "Samsung",
+    price: 165000,
+    discountPrice: 145000,
+    weightGrams: 420,
+    specifications: { Capacity: "20,000mAh", Output: "22.5W max", Ports: "2x USB-A, 1x USB-C" },
+    variants: [
+      { sku: "NILE-PB20K-BLK", title: "Midnight Black", color: "Black", stock: 35 },
+      { sku: "NILE-PB20K-BLU", title: "Ocean Blue", color: "Blue", stock: 12 },
+    ],
+  },
+  {
+    name: "Nile Everyday Canvas Backpack",
+    slug: "nile-everyday-canvas-backpack",
+    sku: "NILE-BAG01",
+    description:
+      "Durable water-resistant canvas backpack with a padded 15.6-inch laptop sleeve, anti-theft back pocket and breathable shoulder straps for daily commutes.",
+    category: "mens-fashion",
+    brand: null,
+    price: 120000,
+    discountPrice: 98000,
+    weightGrams: 620,
+    specifications: { Material: "Water-resistant canvas", Laptop: "Up to 15.6 inch", Capacity: "22L" },
+    variants: [
+      { sku: "NILE-BAG01-GRY", title: "Charcoal Grey", color: "Grey", stock: 20 },
+      { sku: "NILE-BAG01-OLV", title: "Olive", color: "Green", stock: 8 },
+    ],
+  },
+];
+
+async function seedMarketplace({ categoryIds, brandIds }) {
+  const sellerUser = await upsertUser({
+    fullName: "Sarah Nalubega",
+    email: "seller@shopkart.ug",
+    phone: "+256700000020",
+    password: "Seller#ShopKart2026",
+    roles: ["CUSTOMER", "SELLER"],
+  });
+  const sellerData = {
+    businessName: "Nile Gadgets & Style",
+    slug: "nile-gadgets-style",
+    businessType: "Sole proprietorship",
+    description:
+      "Kampala-based seller of trusted mobile accessories and everyday bags. All items are checked before dispatch and delivered nationwide.",
+    businessPhone: "+256700000020",
+    businessEmail: "orders@nilegadgets.ug",
+    businessAddress: "Plot 18, Nasser Road, Kampala",
+    district: "Kampala",
+    city: "Kampala",
+    categoryFocus: "Mobile accessories, Bags",
+    status: "APPROVED",
+    reviewedById: null,
+    reviewedAt: new Date(),
+    approvedAt: new Date(),
+    agreementVersion: SELLER_AGREEMENT_VERSION,
+    agreementAcceptedAt: new Date(),
+  };
+  const existingSeller = await prisma.seller.findUnique({ where: { userId: sellerUser.id } });
+  const seller = existingSeller
+    ? await prisma.seller.update({
+        where: { id: existingSeller.id },
+        data: sellerData,
+      })
+    : await prisma.seller.create({ data: { ...sellerData, userId: sellerUser.id } });
+
+  await prisma.sellerDocument.deleteMany({ where: { sellerId: seller.id } });
+  await prisma.sellerDocument.createMany({
+    data: [
+      {
+        sellerId: seller.id,
+        type: "BUSINESS_REGISTRATION",
+        title: "Business registration certificate",
+        fileUrl: "https://picsum.photos/seed/nile-doc-reg/900/1200",
+        verified: true,
+      },
+      {
+        sellerId: seller.id,
+        type: "TRADING_LICENSE",
+        title: "KCCA trading licence",
+        fileUrl: "https://picsum.photos/seed/nile-doc-licence/900/1200",
+        verified: true,
+      },
+    ],
+  });
+
+  await prisma.sellerPayoutAccount.upsert({
+    where: { sellerId: seller.id },
+    update: {
+      provider: "MTN_MOBILE_MONEY",
+      accountName: "Sarah Nalubega",
+      accountNumber: "+256700000020",
+      verified: true,
+      verifiedAt: new Date(),
+    },
+    create: {
+      sellerId: seller.id,
+      provider: "MTN_MOBILE_MONEY",
+      accountName: "Sarah Nalubega",
+      accountNumber: "+256700000020",
+      verified: true,
+      verifiedAt: new Date(),
+    },
+  });
+
+  const defaultRule = await prisma.sellerCommissionRule.findFirst({
+    where: { sellerId: null, categoryId: null },
+  });
+  if (!defaultRule) {
+    await prisma.sellerCommissionRule.create({
+      data: { rate: 10, isActive: true, note: "Default marketplace commission" },
+    });
+  }
+
+  for (const p of SELLER_PRODUCTS) {
+    const categoryId = categoryIds.get(p.category);
+    if (!categoryId) continue;
+    const brandId = p.brand ? brandIds.get(p.brand) : null;
+    const currentPrice = p.discountPrice ?? p.price;
+    const productData = {
+      name: p.name,
+      sku: p.sku,
+      description: p.description,
+      categoryId,
+      brandId,
+      price: p.price,
+      discountPrice: p.discountPrice ?? null,
+      currentPrice,
+      status: "ACTIVE",
+      sellerId: seller.id,
+      approvalStatus: "APPROVED",
+      approvedAt: new Date(),
+      submittedAt: new Date(),
+      rejectionReason: null,
+      weightGrams: p.weightGrams,
+      specifications: p.specifications,
+    };
+    const product = await prisma.product.upsert({
+      where: { slug: p.slug },
+      update: productData,
+      create: { ...productData, slug: p.slug, publishedAt: new Date() },
+    });
+    await prisma.productImage.deleteMany({ where: { productId: product.id } });
+    await prisma.productImage.createMany({
+      data: [0, 1, 2].map((i) => ({
+        productId: product.id,
+        url: `https://picsum.photos/seed/${p.slug}-${i + 1}/800/800`,
+        alt: `${p.name} image ${i + 1}`,
+        sortOrder: i,
+        isPrimary: i === 0,
+      })),
+    });
+    for (const v of p.variants) {
+      await prisma.productVariant.upsert({
+        where: { sku: v.sku },
+        update: {
+          productId: product.id,
+          title: v.title,
+          color: v.color ?? null,
+          size: v.size ?? null,
+          storageCapacity: v.storageCapacity ?? null,
+          priceOverride: v.priceOverride ?? null,
+          stockQuantity: v.stock,
+          isActive: true,
+        },
+        create: {
+          productId: product.id,
+          sku: v.sku,
+          title: v.title,
+          color: v.color ?? null,
+          size: v.size ?? null,
+          storageCapacity: v.storageCapacity ?? null,
+          priceOverride: v.priceOverride ?? null,
+          stockQuantity: v.stock,
+          isActive: true,
+        },
+      });
+    }
+  }
+  return { seller, sellerUser };
+}
+
 async function main() {
   await syncRbac();
 
@@ -1011,6 +1206,7 @@ async function main() {
   }
 
   await seedCommerceOps();
+  await seedMarketplace({ categoryIds, brandIds });
 
   const [products, variants, coupons, methods, zones, pages, faqs] = await Promise.all([
     prisma.product.count(),
@@ -1026,6 +1222,7 @@ async function main() {
   console.log(`Admin login: ${admin.email} / ${adminPassword}`);
   console.log(`Customer login: ${customerEmail} / ${customerPassword}`);
   console.log(`Rider login: rider@shopkart.ug / Rider#ShopKart2026`);
+  console.log(`Seller login: seller@shopkart.ug / Seller#ShopKart2026`);
   console.log(`Admin user id: ${admin.id}, customer id: ${customer.id}`);
 }
 

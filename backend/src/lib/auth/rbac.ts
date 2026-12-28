@@ -15,6 +15,8 @@ export const PERMISSIONS = {
   SETTINGS_MANAGE: "settings:manage",
   CONTENT_MANAGE: "content:manage",
   DELIVERIES_MANAGE: "deliveries:manage",
+  SELLERS_MANAGE: "sellers:manage",
+  PAYOUTS_MANAGE: "payouts:manage",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -36,6 +38,8 @@ export const PERMISSION_CATALOGUE: Array<{
   { code: PERMISSIONS.SETTINGS_MANAGE, description: "Change store-wide settings" },
   { code: PERMISSIONS.CONTENT_MANAGE, description: "Manage homepage and editorial content" },
   { code: PERMISSIONS.DELIVERIES_MANAGE, description: "Assign riders and update delivery status" },
+  { code: PERMISSIONS.SELLERS_MANAGE, description: "Approve sellers, seller products and commission rules" },
+  { code: PERMISSIONS.PAYOUTS_MANAGE, description: "Review and process seller payouts" },
 ];
 
 const ALL: PermissionCode[] = PERMISSION_CATALOGUE.map((p) => p.code);
@@ -68,7 +72,7 @@ export const ROLE_DEFINITIONS: Array<{
     code: "SELLER",
     name: "Seller",
     description: "Manages own products and orders (Release 2 marketplace).",
-    permissions: ["catalogue:manage", "orders:manage"],
+    permissions: [],
   },
   {
     code: "DELIVERY_PERSONNEL",
@@ -86,7 +90,13 @@ export const ROLE_DEFINITIONS: Array<{
     code: "FINANCE_OFFICER",
     name: "Finance Officer",
     description: "Reconciles payments and approves refunds and payouts.",
-    permissions: ["payments:manage", "refunds:manage", "reports:view", "orders:view"],
+    permissions: [
+      "payments:manage",
+      "refunds:manage",
+      "reports:view",
+      "orders:view",
+      "payouts:manage",
+    ],
   },
   {
     code: "INVENTORY_MANAGER",
@@ -112,6 +122,12 @@ export async function syncRbac(): Promise<void> {
       where: { code: role.code },
       update: { name: role.name, description: role.description },
       create: { code: role.code, name: role.name, description: role.description },
+    });
+    await prisma.rolePermission.deleteMany({
+      where: {
+        roleId: record.id,
+        permission: { code: { notIn: role.permissions } },
+      },
     });
     for (const code of role.permissions) {
       const permissionId = permissionIds.get(code);

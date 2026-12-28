@@ -10,6 +10,7 @@ import {
   paymentMethodLabel,
 } from "@/lib/orders";
 import { notify } from "@/lib/services/notifications";
+import { recordRefundAdjustmentsForOrder } from "@/lib/services/seller-finance";
 
 export function newReference(prefix: string): string {
   const stamp = Date.now().toString(36).toUpperCase();
@@ -283,6 +284,12 @@ export async function decideRefund(input: {
         data: { status: "REFUNDED", refundAmount: refundable, decisionNote: input.note || existing.decisionNote },
       });
     }
+    await recordRefundAdjustmentsForOrder(tx, {
+      orderId: order.id,
+      refundReference: refund.reference,
+      refundAmount: refundable,
+      actorId: input.actorId ?? null,
+    });
     return refund;
   });
   await writeAudit({

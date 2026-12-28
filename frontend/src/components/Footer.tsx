@@ -194,6 +194,7 @@ export default function Footer({ settings }: { settings: PublicSettings | null }
                 <li><Link href="/support" className={linkClass}>Support</Link></li>
                 <li><Link href="/contact" className={linkClass}>Contact us</Link></li>
                 <li><Link href="/about" className={linkClass}>About us</Link></li>
+                <li><Link href="/seller" className={linkClass}>Sell on ShopKart</Link></li>
                 <li><Link href="/pages/returns-policy" className={linkClass}>Returns policy</Link></li>
                 <li><Link href="/pages/privacy-policy" className={linkClass}>Privacy policy</Link></li>
                 <li><Link href="/pages/terms-of-service" className={linkClass}>Terms of service</Link></li>

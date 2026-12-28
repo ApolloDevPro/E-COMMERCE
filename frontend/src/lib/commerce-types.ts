@@ -70,6 +70,80 @@ export type OrderItemView = {
   lineTotal: number;
   returnedQuantity: number;
   returnableQuantity: number;
+  sellerId?: string | null;
+};
+
+export type ShipmentSummary = {
+  id: string;
+  sellerOrderId: string | null;
+  trackingNumber: string;
+  status: string;
+  statusLabel: string;
+  methodName: string | null;
+  zoneName: string | null;
+  recipientName: string | null;
+  destination: unknown;
+  attempts: number;
+  failureReason: string | null;
+  dispatchDate: string | null;
+  estimatedDeliveryAt: string | null;
+  deliveredAt: string | null;
+  proofNote: string | null;
+  createdAt: string;
+  rider: {
+    id: string;
+    fullName: string;
+    phone: string;
+    vehicleType: string | null;
+    vehiclePlate: string | null;
+  } | null;
+  events: Array<{
+    id: string;
+    status: string;
+    description: string | null;
+    location: string | null;
+    createdAt: string;
+  }>;
+};
+
+export type OrderSubOrder = {
+  id: string;
+  code: string;
+  seller: {
+    id: string;
+    businessName: string;
+    slug: string;
+    status: string;
+  } | null;
+  status: OrderStatusValue;
+  statusLabel: string;
+  currency: string;
+  subtotal: number;
+  couponDiscount: number;
+  taxTotal: number;
+  deliveryFee: number;
+  grandTotal: number;
+  commissionTotal: number;
+  netEarning: number;
+  handoverMethod: string | null;
+  handedOverAt: string | null;
+  handoverNote: string | null;
+  trackingNumber: string | null;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  shipment: ShipmentSummary | null;
+  handoverLogs: Array<{
+    id: string;
+    method: string;
+    note: string | null;
+    proofUrl: string | null;
+    parcelCount: number;
+    createdAt: string;
+  }>;
 };
 
 export type OrderReturnRequest = {
@@ -182,34 +256,9 @@ export type OrderView = {
     note: string | null;
     createdAt: string;
   }>;
-  shipment: {
-    id: string;
-    trackingNumber: string;
-    status: string;
-    statusLabel: string;
-    recipientName: string | null;
-    destination: unknown;
-    attempts: number;
-    failureReason: string | null;
-    dispatchDate: string | null;
-    estimatedDeliveryAt: string | null;
-    deliveredAt: string | null;
-    proofNote: string | null;
-    rider: {
-      id: string;
-      fullName: string;
-      phone: string;
-      vehicleType: string | null;
-      vehiclePlate: string | null;
-    } | null;
-    events: Array<{
-      id: string;
-      status: string;
-      description: string | null;
-      location: string | null;
-      createdAt: string;
-    }>;
-  } | null;
+  shipments: ShipmentSummary[];
+  subOrders?: OrderSubOrder[];
+  shipment: ShipmentSummary | null;
   returnRequests: OrderReturnRequest[];
   refunds: OrderRefundView[];
   allowedNextStatuses: OrderStatusValue[];
@@ -725,9 +774,13 @@ export function statusBadgeClass(status: string): string {
     case "DELIVERY_FAILED":
     case "INSPECTION_FAILED":
     case "INACTIVE":
+    case "SUSPENDED":
       return "bg-red-100 text-red-700";
     case "CLOSED":
+    case "NOT_SUBMITTED":
       return "bg-slate-200 text-slate-600";
+    case "PAID":
+      return "bg-emerald-100 text-emerald-700";
     default:
       return "bg-sky-100 text-sky-700";
   }

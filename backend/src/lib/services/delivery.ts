@@ -6,6 +6,12 @@ import { writeAudit } from "@/lib/audit";
 import { deliveryStatusLabel, generateDeliveryProofCode, hashDeliveryProofCode } from "@/lib/delivery";
 import { notify } from "@/lib/services/notifications";
 import { cancelOrder, updateOrderStatus } from "@/lib/services/orders";
+import { roundMoney } from "@/lib/pricing";
+import {
+  creditSellerOrderEarning,
+  restoreOrderItemsStock,
+  syncMasterOrderStatus,
+} from "@/lib/services/seller-finance";
 
 // ---------------------------------------------------------------- Delivery methods
 
@@ -428,6 +434,19 @@ const shipmentInclude = {
     },
   },
   rider: { select: { id: true, fullName: true, phone: true, vehicleType: true, vehiclePlate: true } },
+  sellerOrder: {
+    select: {
+      id: true,
+      code: true,
+      status: true,
+      subtotal: true,
+      grandTotal: true,
+      currency: true,
+      handoverMethod: true,
+      handedOverAt: true,
+      seller: { select: { id: true, businessName: true, slug: true } },
+    },
+  },
   events: { orderBy: { createdAt: "desc" } },
 } satisfies Prisma.ShipmentInclude;
 
@@ -439,6 +458,20 @@ function toShipmentView(s: ShipmentWithRelations) {
   return {
     id: s.id,
     orderId: s.orderId,
+    sellerOrderId: s.sellerOrderId,
+    sellerOrder: s.sellerOrder
+      ? {
+          id: s.sellerOrder.id,
+          code: s.sellerOrder.code,
+          status: s.sellerOrder.status,
+          subtotal: Number(s.sellerOrder.subtotal),
+          grandTotal: Number(s.sellerOrder.grandTotal),
+          currency: s.sellerOrder.currency,
+          handoverMethod: s.sellerOrder.handoverMethod,
+          handedOverAt: s.sellerOrder.handedOverAt,
+          seller: s.sellerOrder.seller,
+        }
+      : null,
     orderNumber: s.order.orderNumber,
     trackingNumber: s.trackingNumber,
     status: s.status,
@@ -639,6 +672,170 @@ export const shipmentStatusSchema = z.object({
   location: z.string().trim().max(160).optional().nullable(),
 });
 
+async function applySellerShipmentStatus(
+  shipmentId: string,
+  shipment: {
+    id: string;
+    orderId: string;
+    sellerOrderId: string;
+    status: string;
+    trackingNumber: string;
+  },
+  input: z.infer<typeof shipmentStatusSchema>,
+  actor: { userId: string },
+) {
+  if (["DELIVERED", "RETURNED", "CANCELLED"].includes(shipment.status)) {
+    throw new AppError(
+      `This parcel is already ${deliveryStatusLabel(shipment.status as never).toLowerCase()}.`,
+      409,
+      "SHIPMENT_LOCKED",
+    );
+  }
+  if (input.status === "CANCELLED") {
+    throw new AppError(
+      "Seller parcels cannot be cancelled from shipments. Cancel the seller sub-order instead.",
+      422,
+      "SELLER_PARCEL_CANCEL",
+    );
+  }
+  const statusMap: Record<
+    Exclude<(typeof input)["status"], "CANCELLED">,
+    "DISPATCHED" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"
+  > = {
+    DISPATCHED: "DISPATCHED",
+    OUT_FOR_DELIVERY: "OUT_FOR_DELIVERY",
+    DELIVERED: "DELIVERED",
+    FAILED: "DELIVERY_FAILED",
+    RETURNED: "RETURNED",
+  };
+  const target = statusMap[input.status];
+  const sellerOrder = await prisma.sellerOrder.findUnique({
+    where: { id: shipment.sellerOrderId },
+    include: {
+      items: { select: { productId: true, variantId: true, quantity: true } },
+      order: {
+        select: {
+          id: true,
+          orderNumber: true,
+          paymentMethod: true,
+          paymentStatus: true,
+          grandTotal: true,
+          amountPaid: true,
+          currency: true,
+        },
+      },
+    },
+  });
+  if (!sellerOrder) throw new AppError("Seller order not found", 404, "SELLER_ORDER_NOT_FOUND");
+  if (sellerOrder.status === "CANCELLED") {
+    throw new AppError("This seller sub-order was cancelled.", 409, "SELLER_ORDER_CANCELLED");
+  }
+  if (
+    input.status === "DELIVERED" &&
+    sellerOrder.order.paymentMethod !== "CASH_ON_DELIVERY" &&
+    sellerOrder.order.paymentStatus !== "SUCCESSFUL" &&
+    Number(sellerOrder.order.grandTotal) > 0
+  ) {
+    throw new AppError(
+      "Payment for this order has not been confirmed yet. Verify the payment before marking the parcel delivered.",
+      409,
+      "ORDER_UNPAID",
+    );
+  }
+
+  const now = new Date();
+  await prisma.$transaction(
+    async (tx) => {
+      const shipmentData: Prisma.ShipmentUpdateInput = { status: input.status };
+      const sellerData: Prisma.SellerOrderUpdateInput = { status: target };
+      if (input.status === "DISPATCHED") {
+        shipmentData.dispatchDate = now;
+        sellerData.dispatchedAt = now;
+        if (input.riderId) shipmentData.rider = { connect: { id: input.riderId } };
+      }
+      if (input.status === "DELIVERED") {
+        shipmentData.deliveredAt = now;
+        sellerData.deliveredAt = now;
+        if (input.note) shipmentData.proofNote = input.note;
+      }
+      if (input.status === "FAILED") {
+        shipmentData.failureReason = input.note || "Delivery attempt failed";
+        shipmentData.attempts = { increment: 1 };
+      }
+      if (input.status === "RETURNED") {
+        shipmentData.failureReason = input.note || "Returned to sender";
+        await restoreOrderItemsStock(tx, sellerOrder.items, {
+          reference: sellerOrder.code,
+          reason: `Seller parcel ${sellerOrder.code} returned to sender`,
+          actorId: actor.userId,
+          movementType: "RETURN",
+        });
+      }
+
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: shipment.orderId },
+        select: {
+          id: true,
+          paymentMethod: true,
+          paymentStatus: true,
+          grandTotal: true,
+          amountPaid: true,
+        },
+      });
+      if (input.status === "DELIVERED" && order.paymentMethod === "CASH_ON_DELIVERY") {
+        const due = Number(sellerOrder.grandTotal);
+        const collected =
+          input.cashReceived !== null && input.cashReceived !== undefined
+            ? Math.min(Number(input.cashReceived), due)
+            : due;
+        shipmentData.codCollected = collected;
+        if (order.paymentStatus !== "SUCCESSFUL") {
+          const newPaid = roundMoney(
+            Math.min(Number(order.grandTotal), Number(order.amountPaid) + due),
+          );
+          await tx.order.update({
+            where: { id: order.id },
+            data: {
+              amountPaid: newPaid,
+              ...(newPaid >= Number(order.grandTotal) - 0.005
+                ? { paymentStatus: "SUCCESSFUL" as const }
+                : {}),
+            },
+          });
+        }
+      }
+
+      await tx.shipment.update({ where: { id: shipmentId }, data: shipmentData });
+      await tx.sellerOrder.update({ where: { id: sellerOrder.id }, data: sellerData });
+      await tx.deliveryEvent.create({
+        data: {
+          shipmentId,
+          status: input.status,
+          description: input.note || `${deliveryStatusLabel(input.status)} (${sellerOrder.code})`,
+          location: input.location ?? null,
+          createdById: actor.userId,
+        },
+      });
+      if (input.status === "DELIVERED") {
+        await creditSellerOrderEarning(tx, sellerOrder.id, actor.userId);
+      }
+      await syncMasterOrderStatus(tx, shipment.orderId, actor.userId);
+    },
+    { timeout: 15000 },
+  );
+  await writeAudit({
+    userId: actor.userId,
+    action: "seller_shipment_status_updated",
+    entityType: "SellerOrder",
+    entityId: sellerOrder.id,
+    metadata: {
+      orderNumber: sellerOrder.order.orderNumber,
+      parcel: sellerOrder.code,
+      status: input.status,
+    },
+  });
+}
+
 export async function updateShipmentStatus(
   shipmentId: string,
   input: z.infer<typeof shipmentStatusSchema>,
@@ -651,7 +848,20 @@ export async function updateShipmentStatus(
   if (!shipment) throw new AppError("Shipment not found", 404, "SHIPMENT_NOT_FOUND");
   const orderId = shipment.orderId;
 
-  if (input.status === "CANCELLED") {
+  if (shipment.sellerOrderId) {
+    await applySellerShipmentStatus(
+      shipmentId,
+      {
+        id: shipment.id,
+        orderId: shipment.orderId,
+        sellerOrderId: shipment.sellerOrderId,
+        status: shipment.status,
+        trackingNumber: shipment.trackingNumber,
+      },
+      input,
+      actor,
+    );
+  } else if (input.status === "CANCELLED") {
     await cancelOrder(orderId, { reason: input.note || "Delivery cancelled" }, { userId: actor.userId, isStaff: true });
   } else {
     const orderTarget: Record<
@@ -765,6 +975,8 @@ export async function handoverCod(
       status: true,
       codCollected: true,
       codHandoverAt: true,
+      sellerOrderId: true,
+      sellerOrder: { select: { code: true, grandTotal: true } },
       order: { select: { id: true, orderNumber: true, paymentMethod: true, grandTotal: true, currency: true } },
     },
   });
@@ -777,9 +989,11 @@ export async function handoverCod(
   }
   const expected = shipment.codCollected !== null
     ? Number(shipment.codCollected)
-    : shipment.order.paymentMethod === "CASH_ON_DELIVERY"
-      ? Number(shipment.order.grandTotal)
-      : 0;
+    : shipment.sellerOrder
+      ? Number(shipment.sellerOrder.grandTotal)
+      : shipment.order.paymentMethod === "CASH_ON_DELIVERY"
+        ? Number(shipment.order.grandTotal)
+        : 0;
   const handed = Math.round((input.amountHanded + Number.EPSILON) * 100) / 100;
   const shortfall = Math.round(Math.max(0, expected - handed) * 100) / 100;
   const updated = await prisma.shipment.update({

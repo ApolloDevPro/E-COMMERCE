@@ -393,6 +393,10 @@ export async function applyPaymentResult(input: {
             changedById: input.actorId ?? null,
           },
         });
+        await tx.sellerOrder.updateMany({
+          where: { orderId: freshOrder.id, status: { in: ["PENDING", "AWAITING_PAYMENT"] } },
+          data: { status: "CONFIRMED" },
+        });
         return { payment: toPaymentView(updatedPayment), orderConfirmed: true };
       }
 
